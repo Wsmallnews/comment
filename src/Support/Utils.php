@@ -6,9 +6,7 @@ namespace Wsmallnews\Comment\Support;
 
 use Wsmallnews\Comment\Enums\CommentStatus;
 use Wsmallnews\Comment\Exceptions\CommentException;
-use Wsmallnews\Support\Data\ScopeableContext;
 use Wsmallnews\Support\Enums\ContentType;
-use Wsmallnews\Support\Features\Site\SiteContext;
 
 /**
  * Utility class for Comment package configuration and helpers.
