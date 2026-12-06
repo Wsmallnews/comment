@@ -12,7 +12,6 @@ use Wsmallnews\Comment\Livewire\Concerns\HasCommentStatus;
 use Wsmallnews\Comment\Models\Comment as CommentModel;
 use Wsmallnews\Support\Livewire\Concerns\HasAuth;
 use Wsmallnews\Support\Livewire\Concerns\HasContentType;
-use Wsmallnews\Support\Livewire\Concerns\Scopeable;
 
 class Comment extends BasePage
 {
@@ -21,7 +20,6 @@ class Comment extends BasePage
     use HasAuth;
     use HasCommentStatus;
     use HasContentType;
-    use Scopeable;
 
     /**
      * 评论关联模型

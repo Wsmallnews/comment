@@ -96,7 +96,6 @@
                 @else
                     <div class="w-full" @hidden="$wire.hiddenChildren">
                         <livewire:sn-comment::components.comments
-                            :scope-type="$scopeType" :scope-id="$scopeId"
                             :parent-id="$comment->id"
                             :commenter="$commenter" :be-replyer="$beReplyer"
                             :commentable="$commentable" :auth-user="$authUser"

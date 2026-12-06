@@ -43,7 +43,7 @@ class CommentServiceProvider extends PackageServiceProvider
         ModuleRegistry::register(new Module(
             id: static::$name,
             namespace: 'Wsmallnews\\Comment',
-            plugin: CommentPlugin::class,
+            plugin: null,
         ));
     }
 

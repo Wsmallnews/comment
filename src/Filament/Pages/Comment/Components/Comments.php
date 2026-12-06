@@ -17,7 +17,6 @@ use Wsmallnews\Support\Livewire\Concerns\CanPagination;
 use Wsmallnews\Support\Livewire\Concerns\HasAuth;
 use Wsmallnews\Support\Livewire\Concerns\HasContentType;
 use Wsmallnews\Support\Livewire\Concerns\HasProperties;
-use Wsmallnews\Support\Livewire\Concerns\Scopeable;
 
 class Comments extends BasePage
 {
@@ -29,7 +28,6 @@ class Comments extends BasePage
     use HasCommentStatus;
     use HasContentType;
     use HasProperties;
-    use Scopeable;
     use WithoutUrlPagination;
 
     /**
@@ -119,7 +117,7 @@ class Comments extends BasePage
             default => Utils::getCommentModel()::query(),                   // 查询 scopeable 下所有评论
         };
 
-        $query = $query->snScope(...$this->getScopeable())
+        $query = $query->panelContext(static::getScopeable())
             ->when($this->isFormattedContent(), function ($query) {
                 $query->with('commentContent');
             })
@@ -147,7 +145,7 @@ class Comments extends BasePage
             'commentable' => $this->commentable?->getKey(),
             'commenter' => $this->commenter?->getKey(),
             'beReplyer' => $this->beReplyer?->getKey(),
-            ...$this->getScopeable(),
+            ...static::getScopeable(),
         ]));
     }
 }

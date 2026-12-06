@@ -1,3 +1,7 @@
+@php
+    use Filament\Support\Icons\Heroicon;
+@endphp
+
 <div class="w-full @container">
     <div @class([
         'sn-container sn-padded' => $contained,
@@ -13,7 +17,6 @@
             <x-sn-support::paginators.container class="flex flex-col sn-gap" :page-type="$pageType" :page-info="$pageInfo" :paginator-link="$paginatorLink" :page-name="$pageName">
                 @foreach($comments as $comment)
                     <livewire:sn-comment::components.comment
-                        :scope-type="$scopeType" :scope-id="$scopeId"
                         :commenter="$commenter" :be-replyer="$beReplyer"
                         :commentable="$commentable" :comment="$comment" :auth-user="$authUser"
                         :content-type="$contentType" :comment-status="$commentStatus"
@@ -25,7 +28,7 @@
         @else
             @if($this->parentId === 0)
                 <x-sn-support::empty
-                    :icon="\Filament\Support\Icons\Heroicon::OutlinedDocumentText"
+                    :icon="Heroicon::OutlinedDocumentText"
                     icon-color="gray"
                     :heading="$this->getEmptyLabel()"
                     :description="$this->getEmptyTipLabel()"

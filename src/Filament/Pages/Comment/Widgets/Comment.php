@@ -2,24 +2,22 @@
 
 namespace Wsmallnews\Comment\Filament\Pages\Comment\Widgets;
 
-use Filament\Widgets\Widget;
 use Illuminate\Database\Eloquent\Model;
 use Livewire\Attributes\Reactive;
 use Wsmallnews\Comment\Livewire\Concerns\CanAddComment;
 use Wsmallnews\Comment\Livewire\Concerns\HasCommentStatus;
+use Wsmallnews\Support\Filament\Widgets\Base;
 use Wsmallnews\Support\Livewire\Concerns\CanBeContained;
 use Wsmallnews\Support\Livewire\Concerns\HasContentType;
 use Wsmallnews\Support\Livewire\Concerns\HasProperties;
-use Wsmallnews\Support\Livewire\Concerns\Scopeable;
 
-class Comment extends Widget
+class Comment extends Base
 {
     use CanAddComment;
     use CanBeContained;
     use HasCommentStatus;
     use HasContentType;
     use HasProperties;
-    use Scopeable;
 
     #[Reactive]
     public ?Model $record = null;

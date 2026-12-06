@@ -5,13 +5,10 @@ namespace Wsmallnews\Comment\Filament\Resources\Comments;
 use Wsmallnews\Comment\Filament\Resources\Comments\Pages\ListComments;
 use Wsmallnews\Comment\Filament\Resources\Comments\Pages\ViewComment;
 use Wsmallnews\Support\Filament\Concerns\CanBeConfigured;
-use Wsmallnews\Support\Filament\Resources\ResourceConfiguration;
 
 final class CommentResource extends BaseResource
 {
     use CanBeConfigured;
-
-    protected static ?string $configurationClass = ResourceConfiguration::class;
 
     public static function getPages(): array
     {

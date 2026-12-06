@@ -44,7 +44,7 @@ trait CommentAction
         return ActionComponents::deleteAction('filamentDelete')
             ->action(function (Action $action, array $arguments): void {
                 $key = $arguments['key'] ?? null;
-                $comment = $key ? Utils::getCommentModel()::snScope($this->getScopeType(), $this->getScopeId())->find($key) : null;
+                $comment = $key ? Utils::getCommentModel()::siteContext()->find($key) : null;
 
                 if (! $comment) {
                     $action->failure();
@@ -82,7 +82,7 @@ trait CommentAction
             ->schema(function (array $arguments) {
                 $key = $arguments['key'] ?? null;
                 $comment = null;
-                $key && $comment = Utils::getCommentModel()::snScope($this->getScopeType(), $this->getScopeId())->find($key);
+                $key && $comment = Utils::getCommentModel()::siteContext()->find($key);
 
                 return [
                     Forms\Components\Radio::make('status')
@@ -95,7 +95,7 @@ trait CommentAction
             })
             ->action(function (Action $action, array $arguments, array $data): void {
                 $key = $arguments['key'] ?? null;
-                $comment = $key ? Utils::getCommentModel()::snScope($this->getScopeType(), $this->getScopeId())->find($key) : null;
+                $comment = $key ? Utils::getCommentModel()::siteContext()->find($key) : null;
 
                 if ($comment) {
                     $oldStatus = $comment->status;

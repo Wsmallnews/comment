@@ -4,11 +4,11 @@ namespace Wsmallnews\Comment\Filament\Resources\Comments\Pages;
 
 use Filament\Resources\Pages\ViewRecord;
 use Wsmallnews\Comment\Filament\Resources\Comments\CommentResource;
-use Wsmallnews\Support\Filament\Resources\Concerns\Pages\Scopeable;
+use Wsmallnews\Support\Filament\Resources\Concerns\Pages\ForwardsResourceScope;
 
 class ViewComment extends ViewRecord
 {
-    use Scopeable;
+    use ForwardsResourceScope;
 
     protected static string $resource = CommentResource::class;
 

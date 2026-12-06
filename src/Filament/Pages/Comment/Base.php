@@ -9,11 +9,14 @@ use Illuminate\Contracts\Support\Htmlable;
 use UnitEnum;
 use Wsmallnews\Comment\Enums\CommentStatus;
 use Wsmallnews\Support\Enums\ContentType;
-use Wsmallnews\Support\Filament\Pages\Concerns\Scopeable;
+use Wsmallnews\Support\Filament\Concerns\RequiresConfiguration;
+use Wsmallnews\Support\Filament\Pages\PageConfiguration;
 
 abstract class Base extends Page
 {
-    use Scopeable;
+    use RequiresConfiguration;
+
+    protected static ?string $configurationClass = PageConfiguration::class;
 
     protected static ?string $pluralModelLabel = null;
 

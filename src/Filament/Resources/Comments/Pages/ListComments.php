@@ -7,11 +7,11 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Illuminate\Database\Eloquent\Builder;
 use Wsmallnews\Comment\Enums\CommentStatus;
 use Wsmallnews\Comment\Filament\Resources\Comments\CommentResource;
-use Wsmallnews\Support\Filament\Resources\Concerns\Pages\Scopeable;
+use Wsmallnews\Support\Filament\Resources\Concerns\Pages\ForwardsResourceScope;
 
 class ListComments extends ListRecords
 {
-    use Scopeable;
+    use ForwardsResourceScope;
 
     protected static string $resource = CommentResource::class;
 

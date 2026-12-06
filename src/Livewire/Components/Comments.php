@@ -117,7 +117,7 @@ class Comments extends Base implements HasActions, HasSchemas
             default => Utils::getCommentModel()::query(),                   // 查询 scopeable 下所有评论
         };
 
-        $query = $query->snScope(...$this->getScopeable())->normal()
+        $query = $query->siteContext()->normal()
             ->when($this->isFormattedContent(), function ($query) {
                 $query->with('commentContent');
             })

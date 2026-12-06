@@ -11,8 +11,7 @@ use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Wsmallnews\Comment\Enums\CommentStatus;
 use Wsmallnews\Comment\Support\Utils;
-use Wsmallnews\Preference\Models\Concerns\Preferenceable;
-use Wsmallnews\Preference\Models\Concerns\Preferenceable\Likeable;
+use Wsmallnews\Preference\Models\Concerns\HasPreferences;
 use Wsmallnews\Support\Casts\CounterCast;
 use Wsmallnews\Support\Contracts\HasSnSubject;
 use Wsmallnews\Support\Enums\ContentType;
@@ -23,8 +22,7 @@ use Wsmallnews\Support\Support\Utils as SupportUtils;
 class Comment extends SupportModel implements HasSnSubject
 {
     use HasActivityLog;
-    use Likeable;
-    use Preferenceable;
+    use HasPreferences;
     use SoftDeletes;
 
     protected $table = 'sn_comments';

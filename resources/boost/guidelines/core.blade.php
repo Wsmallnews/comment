@@ -122,8 +122,7 @@ $user->beReplyerComments;           // MorphMany 关联，被回复的评论列�
 ```php
 class Comment extends SupportModel
 {
-    use Likeable;                   // 评论可被点赞（依赖 preference 包）
-    use Preferenceable;
+    use HasPreferences;             // 一行引入 preference 能力（依赖 preference 包）
     use SoftDeletes;
 
     protected $table = 'sn_comments';
@@ -162,7 +161,7 @@ class Comment extends SupportModel
 
 当回复某条评论时，系统自动给上级评论的 `counter->comment_num` 加 1（通过 `incrementJson`）。
 
-**点赞功能**：Comment 模型 use 了 `Likeable` trait（来自 preference 包），允许用户点赞评论。`toggleLike()` 操作在 Livewire 和 Filament 组件中均可使用。
+**点赞功能**：Comment 模型经 `HasPreferences` 聚合 trait 引入 preference 能力（含 `Likeable`），允许用户点赞评论。`toggleLike()` 操作在 Livewire 和 Filament 组件中均可使用。
 
 ### CommentContent 模型
 
@@ -269,12 +268,12 @@ use WithoutUrlPagination;   // 非 URL 分页
 ```php
 class Base extends BaseComponent    // Wsmallnews\Support\Livewire\Base
 {
-    use Scopeable;
+    // scope 由父类 Base 的 ScopedBySite 提供（站点派生）
 }
 ```
 @endverbatim
 
-所有前端评论组件通过 Base 获得 scope 能力。
+所有前端评论组件通过 Base 获得 `ScopedBySite` 能力（scope 由当前站点派生）。
 
 ### Filament 资源
 
@@ -284,7 +283,7 @@ CommentResource 提供评论的 CRUD 管理，支持 Scopeable 和插件配置�
 use Wsmallnews\Comment\Filament\Resources\Comments\BaseResource;
 
 // BaseResource 已提供：
-// - use Scopeable（applyScopeableToQuery 自动过滤）
+// - use ScopedQueries（applyScopeToQuery 自动过滤）
 // - table() → CommentTable（含 contentColumn、morphColumn、morphFilter 等）
 // - infolist() → 评论详情展示
 // - getEloquentQuery() → 带 scope + 预加载关联
@@ -353,9 +352,7 @@ Filament 面板中的评论组件直接继承 `Filament\Pages\BasePage`，更适
 ```php
 abstract class Base extends Page
 {
-    use Scopeable;
-
-    protected static ?string $slug = 'comments';
+    protected static ?string $slug = 'page-comments';
     protected static ?int $navigationSort = 1;
     protected string $view = 'sn-comment::filament.pages.comment.comment-page';
 
@@ -387,7 +384,7 @@ abstract class Base extends Page
 继承 `Base`，注册到 Filament 面板。使用 `BelongsToParent`、`BelongsToTenant`、`HasGlobalSearch`、`HasLabels`、`HasNavigation`、`HasCustomProperties` traits。
 
 核心方法覆盖：
-- `getScopeType()` → 优先从 `CommentPlugin` 自定义属性读取
+- `getScopeType()` / `getScopeId()` → 从注册声明读取（CanBeConfigured，宿主站点派生）
 - `getScopeId()` → 同上
 - `getContentType()` → 优先从自定义属性读取
 - `getCommentStatus()` → 仅从自定义属性读取
@@ -450,41 +447,6 @@ if ($parentComment) {
 | `CanComment` | `Livewire\Concerns\CanComment` | `$canComment = true`，控制是否可评论（与 `CanAddComment` 独立） |
 | `HasCommentStatus` | `Livewire\Concerns\HasCommentStatus` | `$commentStatus = null`，用于设置评论发布后的默认状态 |
 
-### CommentPlugin
-
-`Wsmallnews\Comment\CommentPlugin`（implements `Filament\Contracts\Plugin`）。
-
-使用 traits（来自 `BezhanSalleh\PluginEssentials` 和 support 包）：
-- `BelongsToParent`、`BelongsToTenant`
-- `HasGlobalSearch`、`HasLabels`、`HasNavigation`
-- `HasPluginDefaults`、`WithMultipleResourceSupport`
-- `HasCustomProperties`
-
-**插件 ID**：`sn-comment`
-
-**`register()` 方法**：从 `Utils::getPanelRegister('pages')` 注册页面。
-
-**`getPluginDefaults()`**（所有翻译使用闭包延迟求值）：
-
-@verbatim
-```php
-[
-    'navigationGroup' => fn () => __('...global_default.navigation_group'),
-    'globallySearchable' => false,
-    'resources' => [
-        CommentPage::class => [
-            'modelLabel' => fn () => __('...model_label'),
-            'pluralModelLabel' => fn () => __('...plural_model_label'),
-            'navigationLabel' => fn () => __('...navigation_label'),
-            'navigationIcon' => Heroicon::OutlinedChatBubbleLeft,
-            'activeNavigationIcon' => Heroicon::ChatBubbleLeft,
-            'navigationSort' => 1,
-        ],
-    ],
-]
-```
-@endverbatim
-
 ### Service Provider
 
 `Wsmallnews\Comment\CommentServiceProvider`（继承 `PackageServiceProvider`）：
@@ -525,18 +487,11 @@ Livewire::component('sn-comment-components-comment', ComponentsComment::class);
 @verbatim
 ```php
 return [
-    'scopeable' => [
-        'scope_type' => 'sn-comment',       // 默认作用域类型
-        'scope_id' => 0,                     // 0 = 全局
-    ],
     'default_content_type' => ContentType::Textarea,
     'default_status' => CommentStatus::Normal,
     'models' => [
         'comment' => Models\Comment::class,         // 可替换
         'comment_content' => Models\CommentContent::class,  // 可替换
-    ],
-    'panel_register' => [
-        'pages' => [CommentPage::class],    // 面板注册的页面
     ],
     'file_directory' => 'sn/comment/',       // 文件上传基础目录
 ];
@@ -550,13 +505,12 @@ return [
 | 方法 | 说明 |
 |---|---|
 | `getConfig(?string $name, $default)` | 读取 `sn-comment` 配置（dot notation） |
-| `getScopeableContext()` | 从配置创建 ScopeableContext 值对象 |
+| `getScopeableContext()` | 由当前 Site 派生 ScopeableContext 值对象 |
 | `getScopeable()` | 返回 `['scope_type' => '...', 'scope_id' => 0]` |
 | `getScopeType()` | 获取默认 scope_type |
 | `getScopeId()` | 获取默认 scope_id |
 | `getDefaultContentType()` | 获取默认内容类型 |
 | `getDefaultCommentStatus()` | 获取默认评论状态 |
-| `getPanelRegister($type)` | 获取面板注册配置（pages/resources） |
 | `getModel(string $name, bool $shouldException = true)` | 获取配置的模型类名，`false` 时不抛异常 |
 | `getCommentModel()` | `getModel('comment')` 快捷方式 |
 | `getCommentContentModel()` | `getModel('comment_content')` 快捷方式 |
@@ -585,7 +539,6 @@ return [
 | Filament 页面组件 | `Wsmallnews\Comment\Filament\Pages\Comment\Components\` |
 | Filament Widgets | `Wsmallnews\Comment\Filament\Pages\Comment\Widgets\` |
 | Filament 页面 | `Wsmallnews\Comment\Filament\Pages\Comment\Base` / `CommentPage` |
-| CommentPlugin | `Wsmallnews\Comment\CommentPlugin` |
 | CommentStatus | `Wsmallnews\Comment\Enums\CommentStatus` |
 | Utils | `Wsmallnews\Comment\Support\Utils` |
 | Facade | `Wsmallnews\Comment\Facades\Comment` |

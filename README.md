@@ -164,44 +164,41 @@ You should add the following code to your custom theme file. If you custom theme
 
 ### Register the CommentPlugin
 
-Register the CommentPlugin in your Panel configuration:
+Comment is a dependency package: `CommentPlugin::make()` mounts nothing by
+default. Declare the resources/pages the panel needs:
 
 ```php
 use Wsmallnews\Comment\CommentPlugin;
+use Wsmallnews\Comment\Filament\Pages\Comment\CommentPage;
+use Wsmallnews\Comment\Filament\Resources\Comments\CommentResource;
 
 public function panel(Panel $panel): Panel
 {
-    return $panel
-        ->plugins([
-            CommentPlugin::make()
-                ->forResource(CommentPage::class)
-                ->navigationLabel('Comment manage')
-                ->navigationGroup('Website manage')
-                ->navigationIcon(Heroicon::OutlinedChatBubbleLeft)
-                ->activeNavigationIcon(Heroicon::ChatBubbleLeft)
-                ->navigationSort(10)
-                ->modelLabel('Comment')
-                ->pluralModelLabel('Comments')
-                ->customProperties([
-                    'contentType' => ContentType::Textarea,
-                    'commentStatus' => CommentStatus::Normal,
-                    'emptyLabel' => 'No comments',
-                    'emptyTipLabel' => 'Add your first comment',
-                ]),
-        ]);
+    return $panel->plugins([
+        CommentPlugin::make()
+            ->resources([CommentResource::class])
+            ->pages([CommentPage::class]),
+    ]);
 }
 ```
 
+The components use the `sn-comment` scope. When comments are embedded by a
+content package (for example cms), the consuming site passes its own scope via
+`scope-type`/`scope-id` props.
+
 #### Available Properties
 
-You can use the `customProperties()` method to customize the following properties:
+Comment resource/page overrides are declared in the plugin entry, the same shape
+as other `RegistersSites` plugins:
 
-| Property        | Description             | Default                  |
-| --------------- | ----------------------- | ------------------------ |
-| `contentType`   | Content type enum       | `ContentType::Textarea`  |
-| `commentStatus` | Comment status enum     | `CommentStatus::Normal`  |
-| `emptyLabel`    | Empty comment label     | Language package default |
-| `emptyTipLabel` | Empty comment tip label | Language package default |
+```php
+CommentPlugin::make()->pages([
+    CommentPage::class => [
+        'navigation_label' => 'Comment manage',
+        'navigation_group' => 'Website manage',
+    ],
+]);
+```
 
 ### Backend Page
 

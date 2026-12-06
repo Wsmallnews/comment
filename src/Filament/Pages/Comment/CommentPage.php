@@ -6,13 +6,10 @@ use Wsmallnews\Comment\Enums\CommentStatus;
 use Wsmallnews\Comment\Support\Utils;
 use Wsmallnews\Support\Enums\ContentType;
 use Wsmallnews\Support\Filament\Concerns\CanBeConfigured;
-use Wsmallnews\Support\Filament\Pages\PageConfiguration;
 
 final class CommentPage extends Base
 {
     use CanBeConfigured;
-
-    protected static ?string $configurationClass = PageConfiguration::class;
 
     public static function getContentType(): ContentType
     {
