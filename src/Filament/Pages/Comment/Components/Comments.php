@@ -4,148 +4,61 @@ namespace Wsmallnews\Comment\Filament\Pages\Comment\Components;
 
 use Filament\Facades\Filament;
 use Filament\Pages\BasePage;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Collection;
-use Livewire\Attributes\On;
-use Livewire\WithoutUrlPagination;
-use Wsmallnews\Comment\Livewire\Concerns\CanAddComment;
-use Wsmallnews\Comment\Livewire\Concerns\CommentAction;
-use Wsmallnews\Comment\Livewire\Concerns\HasCommentStatus;
-use Wsmallnews\Comment\Support\Utils;
+use Illuminate\Database\Eloquent\Builder;
+use Livewire\Attributes\Locked;
+use Wsmallnews\Comment\Livewire\Concerns\ListsComments;
+use Wsmallnews\Comment\Livewire\Concerns\ManagesComments;
+use Wsmallnews\Support\Contracts\HasSnIdentifiable;
 use Wsmallnews\Support\Livewire\Concerns\CanBeContained;
-use Wsmallnews\Support\Livewire\Concerns\CanPagination;
-use Wsmallnews\Support\Livewire\Concerns\HasAuth;
-use Wsmallnews\Support\Livewire\Concerns\HasContentType;
-use Wsmallnews\Support\Livewire\Concerns\HasProperties;
 
 class Comments extends BasePage
 {
-    use CanAddComment;
     use CanBeContained;
-    use CanPagination;
-    use CommentAction;
-    use HasAuth;
-    use HasCommentStatus;
-    use HasContentType;
-    use HasProperties;
-    use WithoutUrlPagination;
+    use ListsComments;
+    use ManagesComments;
 
-    /**
-     * 父级评论 id
-     */
-    public int $parentId = 0;
+    /** Page partition; only an anchorless list reads it (a subject-anchored list ignores it). */
+    #[Locked]
+    public ?string $partition = null;
 
-    /**
-     * 是否直接加载子集评论
-     */
-    public bool $loadChildren = false;
-
-    /**
-     * 评论关联模型
-     */
-    public ?Model $commentable = null;
-
-    /**
-     * 评论者
-     */
-    public ?Model $commenter = null;
-
-    /**
-     * 被回复者
-     */
-    public ?Model $beReplyer = null;
-
-    /**
-     * 指定查询的评论 ID（顶级评论）。
-     * 非空时只查询 id 在此列表中的评论。
-     */
-    public array $ids = [];
-
-    /**
-     * 评论列表
-     */
-    public Collection $comments;
+    /** Whether an anchorless list crosses every partition of the site. */
+    #[Locked]
+    public bool $allPartitions = false;
 
     protected string $view = 'sn-comment::filament.pages.comment.components.comments';
 
-    public function mount()
+    public function mount(): void
     {
-        // 设置当前认证用户
-        $this->hasAuthUser() || $this->authUser(Filament::auth()->user());
-        $this->comments = $this->comments ?? collect([]);
+        // 面板没有前端身份解析，操作人显式交给组件；不是可识别身份的面板用户仍可审核，只是不能以身份发言
+        $user = Filament::auth()->user();
+
+        if (! $this->hasAuthUser() && $user instanceof HasSnIdentifiable) {
+            $this->authUser($user);
+        }
     }
 
-    public function getEmptyLabel(): ?string
+    /** 面板树看得到每一种状态；只有带主体的列表按主体锚定，其余按站点数据空间读取。 */
+    protected function contextPartition(): ?string
     {
-        return $this->getProperty('emptyLabel', __('sn-comment::comment.comment_page.no_comments'));
+        return $this->allPartitions ? null : $this->partition;
     }
 
-    public function getEmptyTipLabel(): ?string
+    /** The panel tree lists every status, so its expand count counts every reply. */
+    protected function applyListCounts(Builder $query): Builder
     {
-        return $this->getProperty('emptyTipLabel', __('sn-comment::comment.comment_page.no_comments_description'));
-    }
-
-    #[On('sn-comment-created')]
-    public function onCommentCreated()
-    {
-        $this->resetPagination();
-    }
-
-    #[On('sn-comment-replied-{parentId}')]
-    public function onCommentReplied()
-    {
-        $this->resetPagination();
-    }
-
-    #[On('sn-comment-deleted-{parentId}')]
-    public function onCommentDeleted()
-    {
-        $this->resetPagination();
-    }
-
-    protected function getCurrents()
-    {
-        return $this->comments;
+        return $query->withRepliesCount($this->getAuthUser(), visibleToViewer: false);
     }
 
     public function getViewData(): array
     {
-        $query = match (true) {
-            filled($this->commentable) => $this->commentable->comments(),           // 通过当前评论的主体查询
-            filled($this->commenter) => $this->commenter->comments(),               // 通过评论者查询
-            filled($this->beReplyer) => $this->beReplyer->beReplyComments(),               // 通过被回复者查询 （没有意义，作为普通查询条件也无法处理 whereHasMorph 因为不确定 beReplyer_type 所属model[后续可以做成一个配置，或者参数，传入要筛选的 beReplyer_type 模型]）
-            default => Utils::getCommentModel()::query(),                   // 查询 scopeable 下所有评论
-        };
-
-        $query = $query->panelContext(static::getScopeable())
-            ->when($this->isFormattedContent(), function ($query) {
-                $query->with('commentContent');
-            })
-            ->when(! empty($this->ids), function ($query) {
-                $query->whereIn('id', $this->ids);
-            })
-            ->where('parent_id', $this->parentId)
-            ->orderBy('id', 'desc');
-
-        $this->comments = $this->withPagination($query, $this->getFingerprint());
+        $pagination = $this->snPaginate($this->commentListQuery());
 
         // 附加喜欢状态
-        $this->hasAuthUser() && $this->getAuthUser()->attachLikeStatus($this->comments);
+        $this->hasAuthUser() && $this->getAuthUser()->attachLikeStatus($pagination->items);
 
         return [
-            'paginatorLink' => $this->links,
+            'comments' => $pagination->items,
+            'pagination' => $pagination,
         ];
-    }
-
-    protected function getFingerprint(): string
-    {
-        return md5(serialize([
-            'parentId' => $this->parentId,
-            'ids' => $this->ids,
-            'commentable' => $this->commentable?->getKey(),
-            'commenter' => $this->commenter?->getKey(),
-            'beReplyer' => $this->beReplyer?->getKey(),
-            ...static::getScopeable(),
-        ]));
     }
 }

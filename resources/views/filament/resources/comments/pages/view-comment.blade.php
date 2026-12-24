@@ -1,7 +1,5 @@
 @php
-    use Wsmallnews\Comment\Enums\CommentStatus;
-    use Wsmallnews\Comment\Support\Utils;
-    use Wsmallnews\Support\Enums\ContentType;
+    use Filament\Support\Icons\Heroicon;
     use Wsmallnews\Support\Helpers\FilamentModelHelper;
 
     $record = $this->getRecord();
@@ -11,13 +9,13 @@
     $beReplyer = $record->beReplyer;
     $commentable = $record->commentable;
 
-    // 内容
-    $contentType = $record->content_type;
-    $content = $contentType === ContentType::Textarea ? $record->content : $record->commentContent?->content;
-
-    // 父级评论
-    $parent = $record->parent_id ? Utils::getCommentModel()::find($record->parent_id) : null;
+    // 父级评论同样只在本资源数据空间内取
+    $parent = $record->parent_id ? static::getResource()::getEloquentQuery()->find($record->parent_id) : null;
     $parentCommenter = $parent?->commenter;
+
+    // 回复数量实时查询：可见（正常状态）与全部状态
+    $visibleRepliesCount = $record->replies()->normal()->count();
+    $totalRepliesCount = $record->replies()->count();
 @endphp
 
 <x-filament-panels::page>
@@ -39,7 +37,7 @@
                                 <img class="w-full h-full object-cover" src="{{ files_url($commenterCover) }}" alt="{{ $commenterTitle }}" />
                             @else
                                 <div class="sn-image-placeholder">
-                                    <x-filament::icon icon="heroicon-m-user" class="w-6 h-6" />
+                                    <x-filament::icon :icon="Heroicon::OutlinedUser" class="w-6 h-6" />
                                 </div>
                             @endif
                         </div>
@@ -81,7 +79,7 @@
                                 <img class="w-full h-full object-cover" src="{{ files_url($beReplyerCover) }}" alt="{{ $beReplyerTitle }}" />
                             @else
                                 <div class="sn-image-placeholder">
-                                    <x-filament::icon icon="heroicon-m-user" class="w-6 h-6" />
+                                    <x-filament::icon :icon="Heroicon::OutlinedUser" class="w-6 h-6" />
                                 </div>
                             @endif
                         </div>
@@ -118,17 +116,17 @@
                     </h4>
                     <div class="flex items-center gap-4 sn-tip-text">
                         <span class="flex items-center gap-1.5">
-                            <x-filament::icon icon="heroicon-s-chat-bubble-left-right" class="w-3.5 h-3.5 sn-primary-text" />
+                            <x-filament::icon :icon="Heroicon::OutlinedChatBubbleLeftRight" class="w-3.5 h-3.5 sn-primary-text" />
                             <span>{{ __('sn-comment::comment.comment_resource.visible_replies') }}</span>
-                            <span class="font-semibold sn-content-text">{{ $record->counter['comment_num'] ?? 0 }}</span>
+                            <span class="font-semibold sn-content-text">{{ $visibleRepliesCount }}</span>
                         </span>
                         <span class="flex items-center gap-1.5">
-                            <x-filament::icon icon="heroicon-s-chat-bubble-left" class="w-3.5 h-3.5 sn-gray-text" />
+                            <x-filament::icon :icon="Heroicon::OutlinedChatBubbleLeft" class="w-3.5 h-3.5 sn-gray-text" />
                             <span>{{ __('sn-comment::comment.comment_resource.total_replies') }}</span>
-                            <span class="font-semibold sn-content-text">{{ $record->counter['total_comment_num'] ?? 0 }}</span>
+                            <span class="font-semibold sn-content-text">{{ $totalRepliesCount }}</span>
                         </span>
                         <span class="flex items-center gap-1.5">
-                            <x-filament::icon icon="heroicon-s-heart" class="w-3.5 h-3.5 sn-danger-text" />
+                            <x-filament::icon :icon="Heroicon::OutlinedHeart" class="w-3.5 h-3.5 sn-danger-text" />
                             <span>{{ __('sn-comment::comment.comment_resource.likes') }}</span>
                             <span class="font-semibold sn-content-text">{{ $record->counter['like_num'] ?? 0 }}</span>
                         </span>
@@ -136,18 +134,18 @@
                 </div>
                 <div class="sn-container w-full sn-padded">
                     <x-sn-support::content
-                        :content-type="$contentType"
-                        :content="$content"
+                        :content-type="$record->content_type"
+                        :content="$record->raw_content"
                     />
                 </div>
 
                 {{-- 作用域 & 时间 --}}
                 <div class="w-full flex items-center justify-end gap-3 sn-tip-text">
                     <div class="sn-badge sn-badge-gray flex items-center gap-1">
-                        {{ $record->scope_type }} : {{ $record->scope_id }}
+                        {{ $record->site }} : {{ $record->partition }}
                     </div>
                     <div class="flex items-center gap-1">
-                        <x-filament::icon icon="heroicon-m-clock" class="w-3.5 h-3.5" />
+                        <x-filament::icon :icon="Heroicon::OutlinedClock" class="w-3.5 h-3.5" />
                         <span>{{ $record->created_at->format('Y-m-d H:i') }}</span>
                         <span class="sn-gray-text">·</span>
                         <span>{{ $record->created_at->diffForHumans() }}</span>
@@ -176,7 +174,7 @@
                                 <img class="w-full h-full object-cover" src="{{ files_url($commentableCover) }}" alt="{{ $commentableTitle }}" />
                             @else
                                 <div class="sn-image-placeholder">
-                                    <x-filament::icon icon="heroicon-m-document" class="w-5 h-5" />
+                                    <x-filament::icon :icon="Heroicon::OutlinedDocument" class="w-5 h-5" />
                                 </div>
                             @endif
                         </div>
@@ -223,7 +221,7 @@
                                         <img class="w-full h-full object-cover" src="{{ files_url($parentCommenterCover) }}" alt="{{ $parentCommenterTitle }}" />
                                     @else
                                         <div class="sn-image-placeholder">
-                                            <x-filament::icon icon="heroicon-m-user" class="w-4 h-4" />
+                                            <x-filament::icon :icon="Heroicon::OutlinedUser" class="w-4 h-4" />
                                         </div>
                                     @endif
                                 </div>
@@ -271,14 +269,10 @@
                         @endif
 
                         {{-- 父级评论内容 --}}
-                        @php
-                            $parentContentType = $parent->content_type;
-                            $parentContent = $parentContentType === ContentType::Textarea ? $parent->content : $parent->commentContent?->content;
-                        @endphp
                         <div class="sn-container w-full sn-padded">
                             <x-sn-support::content
-                                :content-type="$parentContentType"
-                                :content="$parentContent"
+                                :content-type="$parent->content_type"
+                                :content="$parent->raw_content"
                             />
                         </div>
                     </div>

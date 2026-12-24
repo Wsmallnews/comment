@@ -14,10 +14,10 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Wsmallnews\Comment\Enums\CommentStatus;
+use Wsmallnews\Comment\Filament\Resources\Comments\BaseResource;
 use Wsmallnews\Comment\Models\Comment;
-use Wsmallnews\Comment\Services\CommentCounterService;
+use Wsmallnews\Comment\Services\CommentService;
 use Wsmallnews\Comment\Support\Utils;
-use Wsmallnews\Support\Enums\ContentType;
 use Wsmallnews\Support\Filament\Actions\ActionComponents;
 use Wsmallnews\Support\Filament\Filters\FilterComponents;
 use Wsmallnews\Support\Filament\Tables\ColumnComponents;
@@ -25,7 +25,8 @@ use Wsmallnews\Support\Helpers\FilamentModelHelper;
 
 class CommentTable
 {
-    public static function configure(Table $table): Table
+    /** @param  class-string<BaseResource>  $resourceClass */
+    public static function configure(Table $table, string $resourceClass): Table
     {
         return $table
             ->columns([
@@ -39,30 +40,30 @@ class CommentTable
                 static::updateAtColumn(),
             ])
             ->defaultSort('created_at', 'desc')
-            ->modifyQueryUsing(fn (Builder $query) => $query->with([
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with([
                 'commentContent', 'commenter', 'commentable', 'beReplyer',
             ]))
             ->searchPlaceholder(__('sn-comment::comment.comment_resource.table.search_placeholder'))
             ->filtersFormWidth(Width::Medium)
             ->filters([
-                static::commentableFilter(),
-                static::commenterFilter(),
-                static::beReplyerFilter(),
+                static::commentableFilter($resourceClass),
+                static::commenterFilter($resourceClass),
+                static::beReplyerFilter($resourceClass),
                 FilterComponents::statusFilter(CommentStatus::class),
                 ...FilterComponents::createUpdateRangeFilter(),
             ])
             ->recordActions([
                 ...ActionComponents::recordActions([
-                    static::viewRelatedAction(),
+                    static::viewRelatedAction($resourceClass),
                     ViewAction::make(),
                     static::deleteAction(),
                 ]),
             ])
             ->toolbarActions([
                 ...ActionComponents::toolbarActions([
-                    static::bulkApproveAction(),
-                    static::bulkHideAction(),
-                    static::bulkRejectAction(),
+                    static::bulkStatusAction('approve', CommentStatus::Normal, Heroicon::OutlinedCheckCircle, 'success'),
+                    static::bulkStatusAction('hide', CommentStatus::Hidden, Heroicon::OutlinedEyeSlash, 'gray'),
+                    static::bulkStatusAction('reject', CommentStatus::Rejected, Heroicon::OutlinedShieldExclamation, 'danger'),
                     static::bulkDeleteAction(),
                 ]),
             ]);
@@ -87,10 +88,12 @@ class CommentTable
             label: __('sn-comment::comment.comment_resource.table.content'),
             searchable: ['content'],
             actionResolver: function ($action) {
-                $action->modalContent(fn ($record) => view('sn-support::filament.tables.columns.content-modal', [
-                    'contentType' => $record->content_type,
-                    'content' => $record->content_type === ContentType::Textarea ? $record->content : $record->commentContent?->content,
-                ]));
+                $action
+                    ->authorize('view')
+                    ->modalContent(fn (Comment $record) => view('sn-support::filament.tables.columns.content-modal', [
+                        'contentType' => $record->content_type,
+                        'content' => $record->raw_content,
+                    ]));
 
                 return $action;
             }
@@ -156,72 +159,70 @@ class CommentTable
 
     // ========================= Filters =========================
 
-    protected static function commentableFilter(): Tables\Filters\Filter
+    /** @param  class-string<BaseResource>  $resourceClass */
+    protected static function commentableFilter(string $resourceClass): Tables\Filters\Filter
     {
         return FilterComponents::morphFilter(
             type: 'commentable',
             label: __('sn-comment::comment.comment_resource.filter.commentable'),
-            options: function () {
-                $types = Utils::getCommentModel()::query()
-                    ->distinct()
-                    ->whereNotNull('commentable_type')
-                    ->pluck('commentable_type', 'commentable_type');
-
-                return FilamentModelHelper::getTypeOptions($types);
-            },
+            options: fn (): array => FilamentModelHelper::getTypeOptions(static::typeOptions($resourceClass, 'commentable_type')),
             morphKeywordPlaceholder: __('sn-comment::comment.comment_resource.filter.commentable_keyword_placeholder')
         );
     }
 
-    protected static function commenterFilter(): Tables\Filters\Filter
+    /** @param  class-string<BaseResource>  $resourceClass */
+    protected static function commenterFilter(string $resourceClass): Tables\Filters\Filter
     {
         return FilterComponents::morphFilter(
             type: 'commenter',
             label: __('sn-comment::comment.comment_resource.filter.commenter'),
-            options: function () {
-                $commenterTypes = Utils::getCommentModel()::query()
-                    ->distinct()
-                    ->whereNotNull('commenter_type')
-                    ->pluck('commenter_type', 'commenter_type');
-
-                return FilamentModelHelper::getTypeOptions($commenterTypes);
-            },
+            options: fn (): array => FilamentModelHelper::getTypeOptions(static::typeOptions($resourceClass, 'commenter_type')),
             morphKeywordPlaceholder: __('sn-comment::comment.comment_resource.filter.commenter_keyword_placeholder')
         );
     }
 
-    protected static function beReplyerFilter(): Tables\Filters\Filter
+    /** @param  class-string<BaseResource>  $resourceClass */
+    protected static function beReplyerFilter(string $resourceClass): Tables\Filters\Filter
     {
         return FilterComponents::morphFilter(
             type: 'be_replyer',
             label: __('sn-comment::comment.comment_resource.filter.be_replyer'),
-            options: function () {
-                $beReplyerTypes = Utils::getCommentModel()::query()
-                    ->distinct()
-                    ->whereNotNull('be_replyer_type')
-                    ->pluck('be_replyer_type', 'be_replyer_type');
-
-                return FilamentModelHelper::getTypeOptions($beReplyerTypes);
-            },
+            options: fn (): array => FilamentModelHelper::getTypeOptions(static::typeOptions($resourceClass, 'be_replyer_type')),
             morphKeywordPlaceholder: __('sn-comment::comment.comment_resource.filter.be_replyer_keyword_placeholder')
         );
     }
 
+    /**
+     * 过滤项候选值只取本资源数据空间内的记录，不把别的站点 / 分区 / 租户的类型带进来。
+     *
+     * @param  class-string<BaseResource>  $resourceClass
+     */
+    protected static function typeOptions(string $resourceClass, string $column): Collection
+    {
+        return $resourceClass::getEloquentQuery()
+            ->whereNotNull($column)
+            ->distinct()
+            ->pluck($column, $column);
+    }
+
     // ========================= Actions =========================
 
-    protected static function viewRelatedAction(): Action
+    /** @param  class-string<BaseResource>  $resourceClass */
+    protected static function viewRelatedAction(string $resourceClass): Action
     {
         return Action::make('viewRelated')
+            ->authorize('view')
             ->label(__('sn-comment::comment.comment_resource.action.view_related'))
-            ->icon(Heroicon::Bars3BottomLeft)
+            ->icon(Heroicon::OutlinedBars3BottomLeft)
             ->color('gray')
             ->modal()
             ->modalWidth(Width::ThreeExtraLarge)
             ->modalSubmitAction(false)
             ->modalCancelAction(false)
-            ->modalContent(function ($record) {
+            ->modalContent(function (Comment $record) use ($resourceClass) {
+                // 上级评论同样只在本资源数据空间内取
                 $rootComment = $record->parent_id
-                    ? Utils::getCommentModel()::find($record->parent_id)
+                    ? $resourceClass::getEloquentQuery()->find($record->parent_id)
                     : $record;
 
                 return view('sn-comment::filament.resources.comments.comment-tree-modal', [
@@ -236,18 +237,7 @@ class CommentTable
         return DeleteAction::make()
             ->modalDescription(__('sn-comment::comment.comment_resource.action.delete_description'))
             ->using(function (Comment $record): bool {
-                if ($record->trashed()) {
-                    return false;
-                }
-
-                // 处理评论数量，自动判断是否有子评论，有则级联处理计数器
-                CommentCounterService::afterCommentDeleted($record);
-
-                if ($record->children?->isNotEmpty()) {
-                    $record->children->each->delete();
-                }
-
-                $record->delete();
+                app(CommentService::class)->delete($record);
 
                 return true;
             });
@@ -255,76 +245,29 @@ class CommentTable
 
     // ========================= Bulk Actions =========================
 
-    protected static function bulkApproveAction(): BulkAction
+    /** The three audit bulk actions differ only in the status they move the comments to. */
+    private static function bulkStatusAction(string $key, CommentStatus $status, Heroicon $icon, string $color): BulkAction
     {
-        return ActionComponents::bulkAction(
-            name: 'bulk_approve',
-            process: function (BulkAction $action, Comment $record): void {
-                $oldStatus = $record->status;
+        $label = "sn-comment::comment.comment_resource.action.bulk_{$key}";
 
-                if ($oldStatus === CommentStatus::Normal) {
+        return ActionComponents::bulkAction(
+            name: "bulk_{$key}",
+            process: function (BulkAction $action, Comment $record) use ($status): void {
+                if ($record->status === $status) {
                     $action->reportBulkProcessingFailure();
 
                     return;
                 }
 
-                $record->update(['status' => CommentStatus::Normal]);
-                CommentCounterService::afterStatusChanged($record, $oldStatus, CommentStatus::Normal);
-            }
+                app(CommentService::class)->changeStatus($record, $status);
+            },
         )
-            ->label(__('sn-comment::comment.comment_resource.action.bulk_approve'))
-            ->icon(Heroicon::CheckCircle)
-            ->color('success')
-            ->modalHeading(__('sn-comment::comment.comment_resource.action.bulk_approve_heading'))
-            ->modalDescription(__('sn-comment::comment.comment_resource.action.bulk_approve_description'));
-    }
-
-    protected static function bulkHideAction(): BulkAction
-    {
-        return ActionComponents::bulkAction(
-            name: 'bulk_hide',
-            process: function (BulkAction $action, Comment $record): void {
-                $oldStatus = $record->status;
-
-                if ($oldStatus === CommentStatus::Hidden) {
-                    $action->reportBulkProcessingFailure();
-
-                    return;
-                }
-
-                $record->update(['status' => CommentStatus::Hidden]);
-                CommentCounterService::afterStatusChanged($record, $oldStatus, CommentStatus::Hidden);
-            }
-        )
-            ->label(__('sn-comment::comment.comment_resource.action.bulk_hide'))
-            ->icon(Heroicon::EyeSlash)
-            ->color('gray')
-            ->modalHeading(__('sn-comment::comment.comment_resource.action.bulk_hide_heading'))
-            ->modalDescription(__('sn-comment::comment.comment_resource.action.bulk_hide_description'));
-    }
-
-    protected static function bulkRejectAction(): BulkAction
-    {
-        return ActionComponents::bulkAction(
-            name: 'bulk_reject',
-            process: function (BulkAction $action, Comment $record): void {
-                $oldStatus = $record->status;
-
-                if ($oldStatus === CommentStatus::Rejected) {
-                    $action->reportBulkProcessingFailure();
-
-                    return;
-                }
-
-                $record->update(['status' => CommentStatus::Rejected]);
-                CommentCounterService::afterStatusChanged($record, $oldStatus, CommentStatus::Rejected);
-            }
-        )
-            ->label(__('sn-comment::comment.comment_resource.action.bulk_reject'))
-            ->icon(Heroicon::ShieldExclamation)
-            ->color('danger')
-            ->modalHeading(__('sn-comment::comment.comment_resource.action.bulk_reject_heading'))
-            ->modalDescription(__('sn-comment::comment.comment_resource.action.bulk_reject_description'));
+            ->label(__($label))
+            ->icon($icon)
+            ->color($color)
+            ->modalHeading(__("{$label}_heading"))
+            ->modalDescription(__("{$label}_description"))
+            ->authorize('audit', Utils::getCommentModel());
     }
 
     protected static function bulkDeleteAction(): BulkAction
@@ -341,16 +284,8 @@ class CommentTable
                             return;
                         }
 
-                        // 处理评论数量，自动判断是否有子评论，有则级联处理计数器
-                        CommentCounterService::afterCommentDeleted($record);
-
-                        if ($record->children?->isNotEmpty()) {
-                            $record->children->each->delete();
-                        }
-
-                        $record->delete() || $action->reportBulkProcessingFailure();
+                        app(CommentService::class)->delete($record);
                     },
-                    prepare: fn (Collection $records) => $records->load('children'),
                 );
             });
     }

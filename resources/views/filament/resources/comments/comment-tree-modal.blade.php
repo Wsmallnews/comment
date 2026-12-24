@@ -1,16 +1,17 @@
-@php
-    use Wsmallnews\Comment\Support\Utils;
-@endphp
-
-<livewire:sn-comment-fi-comment-components::comments
-    :scope-type="$rootComment->scope_type"
-    :scope-id="$rootComment->scope_id"
-    :ids="[$rootComment->id]"
-    :commentable="$commentable"
-    :load-children="true"
-    :content-type="$rootComment->content_type"
-    :can-add-comment="false"
-    page-type="paginator"
-    :contained="false"
-    :key="'comment-related-tree-' . $rootComment->id"
-/>
+@if ($rootComment && $commentable)
+    <livewire:sn-comment-fi-comment-components::comments
+        :partition="$rootComment->partition"
+        :ids="[$rootComment->id]"
+        :commentable="$commentable"
+        :load-children="true"
+        :content-type="$rootComment->content_type"
+        :can-add-comment="false"
+        page-type="paginator"
+        :contained="false"
+        :key="'comment-related-tree-' . $rootComment->id"
+    />
+@else
+    <div class="sn-tip-text p-4">
+        {{ __('sn-comment::comment.errors.comment_removed') }}
+    </div>
+@endif

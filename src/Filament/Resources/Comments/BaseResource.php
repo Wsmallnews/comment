@@ -56,7 +56,8 @@ abstract class BaseResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return CommentTable::configure($table);
+        // The table reads and filters through the resource it is attached to, not through a hard-wired one.
+        return CommentTable::configure($table, static::class);
     }
 
     public static function getEloquentQuery(): Builder

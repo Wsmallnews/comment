@@ -1,32 +1,36 @@
+@php
+    use Filament\Support\Icons\Heroicon;
+@endphp
+
 <div class="w-full">
     <div @class([
         'sn-container sn-padded' => $contained,
         'w-full flex flex-col sn-gap',
     ])>
-        @if ($this->parentId === 0 && $this->filamentCommentAction->isVisible())
+        @if ($parentId === 0 && $this->filamentCommentAction->isVisible())
             <div class="w-full flex justify-end">
                 {{ $this->filamentCommentAction }}
             </div>
         @endif
 
         @if ($comments->isNotEmpty())
-            <x-sn-support::paginators.container class="flex flex-col sn-gap" :page-type="$pageType" :page-info="$pageInfo" :paginator-link="$paginatorLink" :page-name="$pageName">
+            <x-sn-support::pagination :pagination="$pagination" class="flex flex-col sn-gap">
                 @foreach($comments as $comment)
                     <livewire:sn-comment-fi-comment-components::comment
-                        :scope-type="$scopeType" :scope-id="$scopeId"
-                        :commenter="$commenter" :be-replyer="$beReplyer"
                         :commentable="$commentable" :comment="$comment" :auth-user="$authUser"
-                        :content-type="$contentType" :comment-status="$commentStatus"
+                        :initial-replies-count="$parentId === 0 ? ($comment->replies_count ?? 0) : 0"
+                        :content-type="$this->getContentType()" :comment-status="$commentStatus"
+                        :can-add-comment="$canAddComment" :can-reply="$canReply"
                         :load-children="$loadChildren"
                         :key="'fi-components-sn-comment:' . $comment->id"
                     />
                 @endforeach
-            </x-sn-support::paginators.container>
+            </x-sn-support::pagination>
         @else
-            @if($this->parentId === 0)
+            @if($parentId === 0)
                 <x-filament::empty-state
                     :contained="false"
-                    icon="heroicon-m-document-text"
+                    :icon="Heroicon::OutlinedDocumentText"
                     icon-color="gray"
                 >
                     <x-slot name="heading">

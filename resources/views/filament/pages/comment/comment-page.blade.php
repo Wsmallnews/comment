@@ -1,19 +1,20 @@
 @php
-    $scopeType = static::getScopeType();
-    $scopeId = static::getScopeId();
+    $partition = static::getPartition();
     $contentType = static::getContentType();
     $commentStatus = static::getCommentStatus();
-    $properties = static::getProperties();
+    $emptyLabel = static::getEmptyLabel();
+    $emptyTipLabel = static::getEmptyTipLabel();
 @endphp
 
 <x-filament-panels::page>
     <livewire:sn-comment-fi-comment-components::comments
-        :properties="$properties"
-        :scope-type="$scopeType" :scope-id="$scopeId"
+        :empty-label="$emptyLabel" :empty-tip-label="$emptyTipLabel"
+        :partition="$partition"
+        :can-add-comment="false" :can-reply="false"
         :content-type="$contentType" :comment-status="$commentStatus"
         page-type="paginator"
         :load-children="false"
         :contained="true"
-        :key="'fi-components-sn-comments:' . $scopeType"
+        :key="'fi-components-sn-comments:' . $partition"
     />
 </x-filament-panels::page>

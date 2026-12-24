@@ -4,91 +4,107 @@ namespace Wsmallnews\Comment\Filament\Pages\Comment\Components;
 
 use Filament\Facades\Filament;
 use Filament\Pages\BasePage;
-use Illuminate\Database\Eloquent\Model;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
-use Wsmallnews\Comment\Livewire\Concerns\CanAddComment;
-use Wsmallnews\Comment\Livewire\Concerns\CommentAction;
-use Wsmallnews\Comment\Livewire\Concerns\HasCommentStatus;
+use Wsmallnews\Comment\Livewire\Concerns\ManagesComments;
 use Wsmallnews\Comment\Models\Comment as CommentModel;
-use Wsmallnews\Support\Livewire\Concerns\HasAuth;
-use Wsmallnews\Support\Livewire\Concerns\HasContentType;
+use Wsmallnews\Support\Contracts\HasSnIdentifiable;
 
 class Comment extends BasePage
 {
-    use CanAddComment;
-    use CommentAction;
-    use HasAuth;
-    use HasCommentStatus;
-    use HasContentType;
+    use ManagesComments;
 
-    /**
-     * 评论关联模型
-     */
-    public ?Model $commentable;
-
-    /**
-     * 评论者
-     */
-    public ?Model $commenter = null;
-
-    /**
-     * 被回复者
-     */
-    public ?Model $beReplyer = null;
-
+    /** The comment on screen; it is handed over at mount and never taken from the client again. */
+    #[Locked]
     public CommentModel $comment;
+
+    /** Reply count aggregated by the parent list; null falls back to one query. */
+    #[Locked]
+    public ?int $initialRepliesCount = null;
 
     public bool $loadChildren = false;
 
+    /** Replies under this comment in this request; null until resolved. */
+    protected ?int $repliesCount = null;
+
     protected string $view = 'sn-comment::filament.pages.comment.components.comment';
 
-    public function mount()
+    public function mount(): void
     {
-        // 设置当前认证用户
-        $this->hasAuthUser() || $this->authUser(Filament::auth()->user());
+        // 面板没有前端身份解析，操作人显式交给组件；不是可识别身份的面板用户仍可审核，只是不能以身份发言
+        $user = Filament::auth()->user();
+
+        if (! $this->hasAuthUser() && $user instanceof HasSnIdentifiable) {
+            $this->authUser($user);
+        }
     }
 
-    public function startLoadChildren()
+    public function startLoadChildren(): void
     {
         $this->loadChildren = true;
     }
 
-    public function hiddenChildren()
+    public function hiddenChildren(): void
     {
         $this->loadChildren = false;
     }
 
-    #[On('sn-comment-replied-{comment.id}')]
-    public function onCommentReplied()
+    /** Replies of this comment in every status; the panel tree lists them all. */
+    public function repliesCount(): int
     {
-        // 有新的子评论时，此事件可以刷新当前模型， 更新子评论数量，并默认展开子评论
-        // 刷新 model
-        $this->comment->refresh();
+        if ($this->repliesCount !== null) {
+            return $this->repliesCount;
+        }
 
-        // 展开子评论
+        if ($this->initialRepliesCount !== null) {
+            return $this->repliesCount = $this->initialRepliesCount;
+        }
+
+        return $this->repliesCount = $this->comment->replies()->count();
+    }
+
+    /** After a mutation the aggregated count may be stale, so the next read queries once. */
+    protected function resetRepliesCount(): void
+    {
+        $this->repliesCount = null;
+        $this->initialRepliesCount = null;
+    }
+
+    #[On('sn-comment-replied-{comment.id}')]
+    public function onCommentReplied(): void
+    {
+        // 有新的子评论时刷新计数并默认展开子评论
+        $this->comment->refresh();
+        $this->resetRepliesCount();
+
         $this->startLoadChildren();
     }
 
     #[On('sn-comment-deleted-{comment.id}')]
-    public function onCommentDeleted()
+    public function onCommentDeleted(): void
     {
-        // 刷新 model
         $this->comment->refresh();
+        $this->resetRepliesCount();
 
-        // 子评论全部删除时，收起子评论列表（后端用全部评论数判断）
-        if ($this->comment->counter['total_comment_num'] <= 0) {
+        // 子评论全部删除时，收起子评论列表（面板列出全部状态，所以按总数判断）
+        if ($this->repliesCount() <= 0) {
             $this->hiddenChildren();
         }
     }
 
     #[On('sn-comment-status-changed-{comment.id}')]
-    public function onStatusChanged()
+    public function onStatusChanged(): void
     {
         $this->comment->refresh();
+        $this->resetRepliesCount();
     }
 
-    public function toggleLike()
+    public function toggleLike(): void
     {
+        if (! $this->hasAuthUser()) {
+            return;
+        }
+
         // 喜欢评论
         $this->getAuthUser()->toggleLike($this->comment);
 
