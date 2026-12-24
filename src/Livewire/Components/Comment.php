@@ -7,84 +7,92 @@ use Filament\Actions\Contracts\HasActions;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
-use Illuminate\Database\Eloquent\Model;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
-use Wsmallnews\Comment\Livewire\Concerns\CanAddComment;
 use Wsmallnews\Comment\Livewire\Concerns\CommentAction;
-use Wsmallnews\Comment\Livewire\Concerns\HasCommentStatus;
 use Wsmallnews\Comment\Models\Comment as CommentModel;
-use Wsmallnews\Support\Livewire\Concerns\HasAuth;
-use Wsmallnews\Support\Livewire\Concerns\HasContentType;
 
 class Comment extends Base implements HasActions, HasSchemas
 {
-    use CanAddComment;
     use CommentAction;
-    use HasAuth;
-    use HasCommentStatus;
-    use HasContentType;
     use InteractsWithActions;
     use InteractsWithSchemas;
 
-    /**
-     * 评论关联模型
-     */
-    public Model $commentable;
-
-    /**
-     * 评论者
-     */
-    public ?Model $commenter = null;
-
-    /**
-     * 被回复者
-     */
-    public ?Model $beReplyer = null;
-
+    /** The comment on screen; it is handed over at mount and never taken from the client again. */
+    #[Locked]
     public CommentModel $comment;
 
+    /** Whether the replies are shown. */
     public bool $loadChildren = false;
 
-    public function startLoadChildren()
+    /** Reply count aggregated by the parent's top-level list; null falls back to one query. */
+    #[Locked]
+    public ?int $initialRepliesCount = null;
+
+    /** Replies visible to the viewer in this request; null until resolved. */
+    protected ?int $visibleRepliesCount = null;
+
+    public function startLoadChildren(): void
     {
         $this->loadChildren = true;
     }
 
-    public function hiddenChildren()
+    public function hiddenChildren(): void
     {
         $this->loadChildren = false;
     }
 
-    #[On('sn-comment-replied-{comment.id}')]
-    public function onCommentReplied()
+    /** Replies the viewer may see under this comment, counted from the rows instead of a stored counter. */
+    public function visibleRepliesCount(): int
     {
-        // 有新的子评论时，此事件可以刷新当前模型， 更新子评论数量，并默认展开子评论
-        // 刷新 model
-        $this->comment->refresh();
+        if ($this->visibleRepliesCount !== null) {
+            return $this->visibleRepliesCount;
+        }
 
-        // 展开子评论
+        if ($this->initialRepliesCount !== null) {
+            return $this->visibleRepliesCount = $this->initialRepliesCount;
+        }
+
+        return $this->visibleRepliesCount = $this->comment->replies()->visibleTo($this->getAuthUser())->count();
+    }
+
+    /** After a mutation the aggregated count may be stale, so the next read queries once. */
+    protected function resetRepliesCount(): void
+    {
+        $this->visibleRepliesCount = null;
+        $this->initialRepliesCount = null;
+    }
+
+    #[On('sn-comment-replied-{comment.id}')]
+    public function onCommentReplied(): void
+    {
+        // 有新的子评论时刷新计数并默认展开子评论
+        $this->comment->refresh();
+        $this->resetRepliesCount();
+
         $this->startLoadChildren();
     }
 
     #[On('sn-comment-deleted-{comment.id}')]
-    public function onCommentDeleted()
+    public function onCommentDeleted(): void
     {
-        // 刷新 model
         $this->comment->refresh();
+        $this->resetRepliesCount();
 
-        // 子评论全部删除时，收起子评论列表
-        if ($this->comment->counter['comment_num'] <= 0) {
+        // 可见的子评论全部删除时，收起子评论列表
+        if ($this->visibleRepliesCount() <= 0) {
             $this->hiddenChildren();
         }
     }
 
     #[On('sn-comment-status-changed-{comment.id}')]
-    public function onStatusChanged()
+    public function onStatusChanged(): void
     {
         $this->comment->refresh();
+        $this->resetRepliesCount();
     }
 
-    public function toggleLike()
+    public function toggleLike(): void
     {
         if (! $this->hasAuthUser()) {
             Notification::make()
@@ -94,6 +102,7 @@ class Comment extends Base implements HasActions, HasSchemas
 
             return;
         }
+
         // 喜欢评论
         $this->getAuthUser()->toggleLike($this->comment);
 

@@ -7,26 +7,27 @@
         'sn-container sn-padded' => $contained,
         'w-full flex flex-col sn-gap',
     ])>
-        @if ($this->parentId === 0 && $this->commentAction->isVisible())
+        @if ($parentId === 0 && $this->commentAction->isVisible())
             <div class="w-full flex justify-end">
                 {{ $this->commentAction }}
             </div>
         @endif
 
         @if ($comments->isNotEmpty())
-            <x-sn-support::paginators.container class="flex flex-col sn-gap" :page-type="$pageType" :page-info="$pageInfo" :paginator-link="$paginatorLink" :page-name="$pageName">
+            <x-sn-support::pagination :pagination="$pagination" class="flex flex-col sn-gap">
                 @foreach($comments as $comment)
                     <livewire:sn-comment::components.comment
-                        :commenter="$commenter" :be-replyer="$beReplyer"
                         :commentable="$commentable" :comment="$comment" :auth-user="$authUser"
-                        :content-type="$contentType" :comment-status="$commentStatus"
+                        :initial-replies-count="$parentId === 0 ? ($comment->replies_count ?? 0) : 0"
+                        :content-type="$this->getContentType()" :comment-status="$commentStatus"
+                        :can-add-comment="$canAddComment" :can-reply="$canReply"
                         :load-children="$loadChildren"
                         :key="'components-sn-comment:' . $comment->id"
                     />
                 @endforeach
-            </x-sn-support::paginators.container>
+            </x-sn-support::pagination>
         @else
-            @if($this->parentId === 0)
+            @if($parentId === 0)
                 <x-sn-support::empty
                     :icon="Heroicon::OutlinedDocumentText"
                     icon-color="gray"

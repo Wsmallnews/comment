@@ -3,290 +3,212 @@
 namespace Wsmallnews\Comment\Livewire\Concerns;
 
 use Filament\Actions\Action;
-use Filament\Actions\CreateAction;
 use Filament\Forms;
-use Filament\Schemas;
+use Filament\Schemas\Components\Component;
 use Filament\Support\Enums\Width;
+use Illuminate\Auth\Access\Gate;
+use Illuminate\Contracts\Auth\Access\Gate as GateContract;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Livewire\Attributes\Locked;
 use Wsmallnews\Comment\Enums\CommentStatus;
 use Wsmallnews\Comment\Models\Comment;
-use Wsmallnews\Comment\Services\CommentCounterService;
+use Wsmallnews\Comment\Services\CommentService;
 use Wsmallnews\Comment\Support\Utils;
 use Wsmallnews\Support\Enums\ContentType;
-use Wsmallnews\Support\Filament\Actions\ActionComponents;
 use Wsmallnews\Support\Filament\Forms\FormComponents;
+use Wsmallnews\Support\Livewire\Concerns\HasAuth;
+use Wsmallnews\Support\Livewire\Concerns\HasContentType;
+use Wsmallnews\Support\Support\Utils as SupportUtils;
 
+/**
+ * The subject anchor of a comment component and the two front-end actions that write through it:
+ * a component reads, and finds a row again, only inside its own anchor.
+ */
 trait CommentAction
 {
-    public function filamentCommentAction(): Action
+    use CanAddComment;
+    use HasAuth;
+    use HasCommentStatus;
+    use HasContentType;
+
+    /** Subject of the comments; a list anchored on it reads all of them and writes into its data space. */
+    #[Locked]
+    public ?Model $commentable = null;
+
+    /** The editor follows the comment package default unless the component sets a type. */
+    protected function defaultContentType(): ContentType
     {
-        return $this->configureAction(
-            CreateAction::make('filamentComment')
-                ->label(__('sn-comment::comment.add_comment'))
-                ->modalHeading(__('sn-comment::comment.add_comment_heading')),
-            'filament-create'
-        );
-    }
-
-    public function filamentReplyAction(): Action
-    {
-        return $this->configureAction(
-            CreateAction::make('filamentReply')
-                ->label(__('sn-comment::comment.reply_comment'))
-                ->modalHeading(__('sn-comment::comment.reply_comment_heading'))
-                ->link(),
-            'filament-reply'
-        );
-    }
-
-    public function filamentDeleteAction(): Action
-    {
-        return ActionComponents::deleteAction('filamentDelete')
-            ->action(function (Action $action, array $arguments): void {
-                $key = $arguments['key'] ?? null;
-                $comment = $key ? Utils::getCommentModel()::siteContext()->find($key) : null;
-
-                if (! $comment) {
-                    $action->failure();
-
-                    return;
-                }
-
-                $parentId = $comment->parent_id;
-
-                // 处理评论数量，自动判断是否有子评论，有则级联处理计数器
-                CommentCounterService::afterCommentDeleted($comment);
-
-                // 级联软删除子评论
-                if ($comment->children?->isNotEmpty()) {
-                    $comment->children->each->delete();
-                }
-
-                // 删除自己
-                $comment->delete();
-
-                // 通知评论列表和父评论刷新
-                $this->dispatch('sn-comment-deleted-' . ($parentId ?? 0), data: ['commentId' => $comment->getKey()]);
-
-                $action->success();
-            });
-    }
-
-    public function filamentStatusAction(): Action
-    {
-        return Action::make('filamentStatus')
-            ->label(__('sn-comment::comment.action.audit_status_action'))
-            ->modalHeading(__('sn-comment::comment.action.audit_status_action_heading'))
-            ->successNotificationTitle(__('sn-comment::comment.action.audit_status_action_success_notification_title'))
-            ->defaultColor('info')
-            ->schema(function (array $arguments) {
-                $key = $arguments['key'] ?? null;
-                $comment = null;
-                $key && $comment = Utils::getCommentModel()::siteContext()->find($key);
-
-                return [
-                    Forms\Components\Radio::make('status')
-                        ->label(__('sn-comment::comment.status'))
-                        ->options(CommentStatus::class)
-                        ->default($comment?->status ?? CommentStatus::Normal)
-                        ->inline()
-                        ->required(),
-                ];
-            })
-            ->action(function (Action $action, array $arguments, array $data): void {
-                $key = $arguments['key'] ?? null;
-                $comment = $key ? Utils::getCommentModel()::siteContext()->find($key) : null;
-
-                if ($comment) {
-                    $oldStatus = $comment->status;
-                    $comment->update(['status' => ($data['status'] ?? CommentStatus::Normal)]);
-
-                    // 更新评论数量
-                    CommentCounterService::afterStatusChanged($comment, $oldStatus, $comment->status);
-
-                    // 触发事件
-                    $this->dispatch('sn-comment-status-changed-' . $comment->getKey());
-                }
-
-                $action->success();
-            });
+        return Utils::getDefaultContentType();
     }
 
     public function commentAction(): Action
     {
-        return $this->configureAction(
-            CreateAction::make('comment')
-                ->label(__('sn-comment::comment.add_comment'))
-                ->modalHeading(__('sn-comment::comment.add_comment_heading'))
-        );
+        return $this->composeCommentAction(Action::make('comment'), reply: false)->databaseTransaction();
     }
 
     public function replyAction(): Action
     {
-        return $this->configureAction(
-            CreateAction::make('reply')
-                ->label(__('sn-comment::comment.reply_comment'))
-                ->modalHeading(__('sn-comment::comment.reply_comment_heading'))
-                ->link(),
-            'reply'
+        return $this->composeCommentAction(Action::make('reply')->link(), reply: true)->databaseTransaction();
+    }
+
+    /** The query every read of this component starts from, chosen by its anchor. */
+    protected function commentQuery(): Builder
+    {
+        return $this->commentable !== null
+            ? $this->commentable->comments()->getQuery()
+            : Utils::getCommentModel()::query();
+    }
+
+    /**
+     * The data space of that query: a subject already pins its own records, so its relation
+     * carries the tenant rule alone; an anchorless list reads the data space it is given.
+     */
+    protected function commentQueryContext(Builder $query): Builder
+    {
+        return $this->commentable !== null
+            ? $query
+            : $query->siteContext($this->contextPartition());
+    }
+
+    /** Partition an anchorless list reads; the list components override it, null means every partition. */
+    protected function contextPartition(): ?string
+    {
+        return null;
+    }
+
+    /** The one way a row action finds its comment again: inside the anchor of this component only. */
+    protected function findComment(int | string | null $key): ?Comment
+    {
+        return blank($key) ? null : $this->commentQueryContext($this->commentQuery())->find($key);
+    }
+
+    /** The Gate of whoever is signed in; a guest resolves to null, which denies every ability. */
+    protected function gate(): Gate
+    {
+        // Gate::forUser() replaces the resolver of the shared singleton: the clone keeps the acting
+        // identity out of every other authorization of this request and of the next request.
+        // The container binds the contract, not the class, which is why it is resolved by the contract.
+        /** @var Gate $gate */
+        $gate = clone app(GateContract::class);
+
+        return $gate->forUser($this->getAuthUser());
+    }
+
+    protected function composeCommentAction(Action $action, bool $reply): Action
+    {
+        return $action
+            ->label(__($reply ? 'sn-comment::comment.reply_comment' : 'sn-comment::comment.add_comment'))
+            ->modalHeading(__($reply ? 'sn-comment::comment.reply_comment_heading' : 'sn-comment::comment.add_comment_heading'))
+            ->modalDescription(__('sn-comment::comment.comment_tip'))
+            ->successNotificationTitle(__('sn-comment::comment.comment_success'))
+            ->schema(fn (array $arguments): array => $this->editorSchema($this->findComment($arguments['id'] ?? null)))
+            ->action(function (Action $action, array $data, array $arguments): void {
+                $this->writeComment($action, $data, $arguments);
+            })
+            ->visible(function () use ($reply): bool {
+                if ($this->commentable === null || ! $this->gate()->allows('create', [Utils::getCommentModel(), $this->commentable])) {
+                    return false;
+                }
+
+                if (! $reply) {
+                    return $this->canAddComment;
+                }
+
+                // Replies stay available in threads that do not allow new top-level comments, but only on a published comment.
+                return $this->canReply
+                    && property_exists($this, 'comment')
+                    && $this->comment instanceof Comment
+                    && $this->comment->status === CommentStatus::Normal;
+            })
+            ->stickyModalHeader()
+            ->stickyModalFooter()
+            ->modalWidth(fn (): Width => $this->isFormattedContent() ? Width::ThreeExtraLarge : Width::Large)
+            ->closeModalByClickingAway(false);
+    }
+
+    protected function writeComment(Action $action, array $data, array $arguments): void
+    {
+        // A hidden button is not a guard: everything the visibility asks for is refused here again.
+        $commenter = $this->getAuthUser();
+
+        if ($commenter === null || $this->commentable === null) {
+            // failure() only records the outcome of an action; halt() is what stops it.
+            $action->failure();
+            $action->halt();
+        }
+
+        $parent = $this->findComment($arguments['id'] ?? null);
+
+        if ($parent !== null) {
+            // Replies are only written on a published comment, and only when the component allows replies.
+            if (! $this->canReply || $parent->status !== CommentStatus::Normal) {
+                $action->failure();
+                $action->halt();
+            }
+        } elseif (! $this->canAddComment) {
+            $action->failure();
+            $action->halt();
+        }
+
+        $this->gate()->authorize('create', [Utils::getCommentModel(), $this->commentable]);
+
+        $service = app(CommentService::class);
+
+        $content = (string) ($data['content'] ?? '');
+        $attributes = ['status' => $this->commentStatus, 'images' => $data['images'] ?? []];
+
+        $comment = $parent !== null
+            ? $service->reply($parent, $commenter, $content, $this->getContentType(), $attributes)
+            : $service->create($this->commentable, $commenter, $content, $this->getContentType(), $attributes);
+
+        $this->dispatch(
+            $parent !== null ? 'sn-comment-replied-' . ($comment->parent_id ?? 0) : 'sn-comment-created',
+            commentId: $comment->getKey(),
         );
     }
 
-    /**
-     * 配置 createAction 操作
-     */
-    private function configureAction(CreateAction $action, $type = 'create'): Action
+    /** @return array<Component> */
+    protected function editorSchema(?Comment $parentComment): array
     {
-        return $action
-            ->modalDescription(__('sn-comment::comment.comment_tip'))
-            ->schema(function (array $arguments) {
-                $parentCommentId = $arguments['id'] ?? null;
-                $parentComment = $parentCommentId ? Utils::getCommentModel()::find($parentCommentId) : null;
+        $directory = SupportUtils::getFileDirectory('comment/comment_contents');
 
-                $schemas = match ($this->contentType) {
-                    ContentType::Richtext => $this->getRichtextComponents($parentComment),
-                    ContentType::Markdown => $this->getMarkdownComponents($parentComment),
-                    default => $this->getTextareaComponents($parentComment),
-                };
-
-                return $schemas;
-            })
-            ->using(function (array $data, array $arguments) use ($type): Model {
-                $authUser = $this->getAuthUser();
-
-                $parentCommentId = $arguments['id'] ?? null;
-                $parentComment = $parentCommentId ? Utils::getCommentModel()::find($parentCommentId) : null;
-
-                // 填充租户信息
-                $data['team_id'] = current_tenant()?->id;
-
-                if ($parentComment) {
-                    // 所有子评论都属于同一评论之下
-                    $data['parent_id'] = $parentComment->parent_id ? $parentComment->parent_id : $parentComment->id;
-
-                    // 被回复人
-                    $data['be_replyer_type'] = $parentComment->commenter_type;
-                    $data['be_replyer_id'] = $parentComment->commenter_id;
-                    $data['be_replyer_name'] = $parentComment->commenter_name;
-                    $data['be_replyer_avatar_url'] = $parentComment->commenter_avatar_url;
-                }
-
-                $data = array_merge($data, $this->getScopeable());
-
-                $comment = new (Utils::getCommentModel());
-                // 填充评论关联主体
-                $comment->commentable()->associate($this->commentable);
-                // 填充评论人
-                $comment->commenter()->associate($authUser);
-
-                // 额外 评论者字段
-                $data['commenter_name'] = $authUser?->getSnName();
-                $data['commenter_avatar_url'] = $authUser?->getSnAvatarUrl();
-                $data['status'] = $this->commentStatus ?? Utils::getDefaultCommentStatus();
-                $data['content_type'] = $this->contentType;
-
-                $comment->fill($data)->save();
-
-                // 更新计数器
-                CommentCounterService::afterCommentCreated($comment, $parentComment, $this->commentable);
-
-                // 根据操作类型触发不同事件
-                if (str($type)->contains('reply')) {
-                    $this->dispatch('sn-comment-replied-' . ($comment->parent_id ?? 0), data: ['comment' => $comment]);
-                } else {
-                    $this->dispatch('sn-comment-created', data: ['comment' => $comment, 'type' => $type]);
-                }
-
-                return $comment;
-            })
-            ->model(Utils::getCommentModel())       // 当前保存主表模型
-            ->visible($this->canAddComment && $this->hasAuthUser() && isset($this->commentable) && $this->commentable)       // 可以添加评论， 并且用户已经登录，并且 存在评论主体
-            ->stickyModalHeader()
-            ->stickyModalFooter()
-            ->modalWidth(function () {
-                if ($this->isFormattedContent()) {
-                    return Width::ThreeExtraLarge;
-                }
-
-                return Width::Large;
-            })
-            ->closeModalByClickingAway(false)
-            ->createAnother(false);
+        return match ($this->getContentType()) {
+            ContentType::Richtext => [
+                $this->editorField(FormComponents::richEditor('content'), $parentComment)
+                    ->fileAttachmentsDirectory($directory),
+            ],
+            ContentType::Markdown => [
+                $this->editorField(
+                    FormComponents::markdownEditor('content'),
+                    $parentComment,
+                    __('sn-comment::comment.comment_markdown_placeholder'),
+                )->fileAttachmentsDirectory($directory),
+            ],
+            default => [
+                $this->editorField(Forms\Components\Textarea::make('content'), $parentComment)
+                    ->maxLength(Comment::CONTENT_MAX_LENGTH),
+                FormComponents::plainImageUpload('images')
+                    ->label(__('sn-comment::comment.comment_image'))
+                    ->directory(SupportUtils::getFileDirectory('comment/comments'))
+                    ->multiple()
+                    ->maxFiles(9)
+                    ->uploadingMessage(__('sn-comment::comment.comment_image_uploading')),
+            ],
+        };
     }
 
     /**
-     * 文本域组件
-     *
-     * @param  Comment|null  $parentComment  上级评论
-     * @return array
+     * @param  Forms\Components\Textarea | Forms\Components\RichEditor | Forms\Components\MarkdownEditor  $field
+     * @return Forms\Components\Textarea | Forms\Components\RichEditor | Forms\Components\MarkdownEditor
      */
-    protected function getTextareaComponents($parentComment)
+    private function editorField($field, ?Comment $parentComment, ?string $placeholder = null)
     {
-        return [
-            Forms\Components\Textarea::make('content')
-                ->label(__('sn-comment::comment.comment_content'))
-                ->placeholder(function () use ($parentComment) {
-                    return $parentComment ? __('sn-comment::comment.reply') . ' @' . $parentComment->commenter_name : __('sn-comment::comment.comment_placeholder');
-                })
-                ->required(),
-            FormComponents::plainImageUpload('images')
-                ->label(__('sn-comment::comment.comment_image'))
-                ->directory(Utils::getFileDirectory('comments'))
-                ->multiple()
-                ->maxFiles(9)
-                ->uploadingMessage(__('sn-comment::comment.comment_image_uploading')),
-        ];
-    }
-
-    /**
-     * 富文本编辑器组件
-     *
-     * @param  Comment|null  $parentComment  上级评论
-     * @return array
-     */
-    protected function getRichtextComponents($parentComment)
-    {
-        return [
-            Schemas\Components\Group::make()
-                ->relationship('commentContent')
-                ->schema([
-                    FormComponents::richEditor('content')
-                        ->label(__('sn-comment::comment.comment_content'))
-                        ->placeholder(function () use ($parentComment) {
-                            return $parentComment ? __('sn-comment::comment.reply_to') . ' @' . $parentComment->commenter_name : __('sn-comment::comment.comment_placeholder');
-                        })
-                        ->fileAttachmentsDirectory(Utils::getFileDirectory('comment_contents'))
-                        ->required(),
-                    Forms\Components\Hidden::make('content_type')
-                        ->default(ContentType::Richtext),
-                ])
-                ->columns(1),
-        ];
-    }
-
-    /**
-     * Markdown编辑器组件
-     *
-     * @param  Comment|null  $parentComment  上级评论
-     * @return array
-     */
-    protected function getMarkdownComponents($parentComment)
-    {
-        return [
-            Schemas\Components\Group::make()
-                ->relationship('commentContent')
-                ->schema([
-                    FormComponents::markdownEditor('content')
-                        ->label(__('sn-comment::comment.comment_content'))
-                        ->placeholder(function () use ($parentComment) {
-                            return $parentComment ? __('sn-comment::comment.reply_to') . ' @' . $parentComment->commenter_name : __('sn-comment::comment.comment_markdown_placeholder');
-                        })
-                        ->fileAttachmentsDirectory(Utils::getFileDirectory('comment_contents'))
-                        ->required(),
-                    Forms\Components\Hidden::make('content_type')
-                        ->default(ContentType::Markdown),
-                ])
-                ->columns(1),
-        ];
+        return $field
+            ->label(__('sn-comment::comment.comment_content'))
+            ->placeholder($parentComment
+                ? __('sn-comment::comment.reply_to') . ' @' . ($parentComment->commenter_name ?: __('sn-comment::comment.anonymized'))
+                : ($placeholder ?? __('sn-comment::comment.comment_placeholder')))
+            ->required();
     }
 }
