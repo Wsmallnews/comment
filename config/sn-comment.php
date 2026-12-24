@@ -6,12 +6,12 @@ use Wsmallnews\Support\Enums\ContentType;
 
 return [
     /**
-     * Default comment contentType
+     * Content type of a new comment when nothing else says so.
      */
     'default_content_type' => ContentType::Textarea,
 
     /**
-     * Default comment status
+     * Status a new comment is published under when nothing else says so.
      */
     'default_status' => CommentStatus::Normal,
 
@@ -24,14 +24,15 @@ return [
     ],
 
     /**
-     * 本包无站点：组件由 panel 或站点包引入，scope 默认 [pluginId, 0]（即 sn-comment），
-     * 子 scope 用 'scope_suffix' 覆盖。
-     *
-     * 资源清单（默认注释，解开即注册；内存注入 resources([...])/pages([...]) 对同类覆盖）。
+     * Whether physically deleting a commentable model also deletes its comments.
+     * A site plugin may override it per model via
+     * `cascade_delete.comment.{morphAlias}` in its frontend options.
      */
+    'cascade_delete' => false,
 
     /**
-     * Whether to automatically register the scheduled task for auto-auditing comments.
+     * Scheduled task that publishes comments left `unaudited`. A host that reviews comments
+     * itself leaves it off and moves comments with CommentService::changeStatus().
      */
     'schedule_auto_audit' => [
         /**
@@ -51,6 +52,12 @@ return [
         'frequency' => 'everyFiveMinutes',
 
         /**
+         * How long a comment stays `unaudited` before the task publishes it. This is the
+         * window a reviewer has; `0` publishes every `unaudited` comment on every run.
+         */
+        'delay_minutes' => 10,
+
+        /**
          * Enable without overlapping tasks
          */
         'without_overlapping' => true,
@@ -60,9 +67,4 @@ return [
          */
         'overlapping_expire_minutes' => 10,
     ],
-
-    /**
-     * File base directory (only used by filament default upload component (Forms\Components\FileUpload))
-     */
-    'file_directory' => 'sn/comment/',
 ];

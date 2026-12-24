@@ -20,6 +20,9 @@ const defaultOptions = {
     bundle: true,
     mainFields: ['module', 'main'],
     platform: 'neutral',
+    // Must stay ESM: Alpine components are loaded through dynamic import() by x-load.
+    // An IIFE bundle has an empty namespace, so Alpine.data registration silently fails.
+    format: 'esm',
     sourcemap: isDev ? 'inline' : false,
     sourcesContent: isDev,
     treeShaking: true,

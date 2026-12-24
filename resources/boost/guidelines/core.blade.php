@@ -1,6 +1,6 @@
 ## Comment 包（wsmallnews/comment）
 
-`wsmallnews/comment` 是一个多态评论系统，支持文本域、Markdown、富文本三种内容类型，深度集成 Filament 面板和 Livewire 前端。命名空间根为 `Wsmallnews\Comment`，Blade 视图前缀为 `sn-comment`，配置文件为 `config/sn-comment.php`。
+`wsmallnews/comment` 是一个多态评论系统，支持文本域、Markdown、富文本三种内容类型，深度集成 Filament 面板和 Livewire 前端。命名空间根为 `Wsmallnews\Comment`，Blade 视图前缀为 `sn-comment`，配置文件为 `config/sn/comment.php`。
 
 ### 核心架构
 
@@ -18,8 +18,8 @@ sn_comments                          sn_comment_contents
 ├── be_replyer_id
 ├── content_type (text/markdown/richtext)
 ├── content (textarea 内容，格式化时为 null)
-├── counter (JSON: comment_num, like_num)
-├── status (normal/unaudited/hidden)
+├── counter (JSON: like_num，preference 维护；评论数量实时查询)
+├── status (normal/unaudited/hidden/rejected)
 ├── images (JSON 数组)
 ├── options (JSON)
 ├── team_id
@@ -45,17 +45,7 @@ sn_comments                          sn_comment_contents
 
 格式化内容（Richtext/Markdown）通过 `commentContent()` 多态关联到 `sn_comment_contents` 表。评论模型 scope `with('commentContent')` 预加载格式化内容。
 
-`CommentAction` trait 中的 `configureAction()` 根据 `$this->contentType` 自动选择对应的表单组件：
-
-@verbatim
-```php
-$schemas = match ($this->contentType) {
-    ContentType::Richtext => $this->getRichtextComponents($parentComment),
-    ContentType::Markdown => $this->getMarkdownComponents($parentComment),
-    default => $this->getTextareaComponents($parentComment),
-};
-```
-@endverbatim
+`CommentAction::editorSchema(?Comment $parentComment)` 根据 `$this->getContentType()` 选择编辑器（Textarea + 图片 / RichEditor / MarkdownEditor），写入统一交给 `CommentService::create()` / `reply()`。
 
 ### CommentStatus 枚举
 
@@ -63,13 +53,28 @@ $schemas = match ($this->contentType) {
 
 | 状态 | 值 | 颜色 | 图标 |
 |---|---|---|---|
-| `Normal` | `normal` | success | Heroicon::Eye |
-| `Unaudited` | `unaudited` | warning | Heroicon::DocumentCheck |
-| `Hidden` | `hidden` | gray | Heroicon::EyeSlash |
+| `Normal` | `normal` | primary | Heroicon::OutlinedCheckCircle |
+| `Unaudited` | `unaudited` | warning | Heroicon::OutlinedDocumentCheck |
+| `Hidden` | `hidden` | gray | Heroicon::OutlinedEyeSlash |
+| `Rejected` | `rejected` | danger | Heroicon::OutlinedShieldExclamation |
 
-评论模型的三个 scope：`normal()`、`unaudited()`、`hidden()`。
+评论模型的 scope：`normal()`、`unaudited()`、`hidden()`、`rejected()`、`visibleTo(?Model $viewer)`（所有 `normal` + 查看者自己的 `unaudited` / `rejected`；`hidden` 不向作者展示）。
 
-默认状态由 `Utils::getDefaultCommentStatus()` 获取，对应配置 `sn-comment.default_status`。
+默认状态由 `Utils::getDefaultCommentStatus()` 获取，对应配置 `sn.comment.default_status`。
+
+### 数据空间（site + partition）
+
+`sn_comments` 每行存一份主体所在 `site` + `partition` 的快照，读取永远只走三种锚点之一：
+
+| 锚点 | 读取规则 |
+|---|---|
+| `commentable`（主体） | 走主体关联，只叠加租户规则，**不加** site / partition 条件：主体换了站点/分区，旧评论照样在列表里 |
+| `commenter` / `beReplyer`（身份） | 身份没有自己的分区：前端平铺组件 `IdentityComments` 读页面分区（`partition` 属性，`allPartitions` 才跨分区）；面板由 `CommentResource` 的 commenter / beReplyer 筛选平铺查看 |
+| 都没有 | 当前站点全部评论；只剩面板站点树（`CommentPage`）使用 |
+
+写入不看页面、也不看当前站点：`site` / `partition` 取 `$commentable->getSiteKey()` / `getPartition()`，`team_id` 跟随主体的租户，均在 `CommentService` 写入时直接赋值。
+
+行内动作（删除 / 审核）按 id 定位时统一走 `CommentAction::findComment()`，只在组件锚点范围内取记录，界面上的 id 拿不到别的评论。
 
 ### Model traits（关联侧）
 
@@ -86,6 +91,8 @@ use Wsmallnews\Comment\Models\Concerns\Commentable;
 $post->comments;                    // MorphMany 关联，获取所有评论
 $post->comments()->normal();        // 带 scope 查询正常评论
 ```
+
+物理删除主体是否连带删除评论，按当前站点插件 `options.cascade_delete.comment.{morphAlias}` 读取，未配置回落 `config('sn.comment.cascade_delete')`（默认 `false`）；软删除主体一律不触碰评论。
 @endverbatim
 
 #### Commenter（评论者模型）
@@ -114,7 +121,7 @@ $user->beReplyerComments;           // MorphMany 关联，被回复的评论列�
 
 ### Comment 模型
 
-`Wsmallnews\Comment\Models\Comment`（继承 `SupportModel`，可通过 `config('sn-comment.models.comment')` 替换）。
+`Wsmallnews\Comment\Models\Comment`（继承 `SupportModel`，可通过 `config('sn.comment.models.comment')` 替换）。
 
 **核心属性和关系：**
 
@@ -141,7 +148,7 @@ class Comment extends SupportModel
     beReplyer()         // 被回复者
 
     // 自关联树
-    children()          //  HasMany 子评论（按 created_at asc 排序）
+    replies()           //  HasMany 子评论（用于计数、筛选和级联）
     parent()            //  BelongsTo 父评论
 
     // 格式化内容
@@ -151,21 +158,21 @@ class Comment extends SupportModel
     scopeNormal()
     scopeUnaudited()
     scopeHidden()
+    scopeRejected()
+    scopeVisibleTo(?Model $viewer)
 }
 ```
 @endverbatim
 
-**计数器字段**（`counter` JSON 列，需配合 `CounterCast`）：
-- `comment_num`：子评论数量
-- `like_num`：点赞数量
-
-当回复某条评论时，系统自动给上级评论的 `counter->comment_num` 加 1（通过 `incrementJson`）。
+**counter 字段**（`counter` JSON 列，需配合 `CounterCast`）：
+- `like_num`：点赞数量（preference 维护）
+- 评论数量不再写入 counter，一律实时查询 `replies()`；`CommentService` 只负责写入、事件与级联，不自行开启事务：前端 Filament Action 定义处 `->databaseTransaction()`（面板已开启自动事务），模型事件 / 命令在入口 `DB::transaction()`。
 
 **点赞功能**：Comment 模型经 `HasPreferences` 聚合 trait 引入 preference 能力（含 `Likeable`），允许用户点赞评论。`toggleLike()` 操作在 Livewire 和 Filament 组件中均可使用。
 
 ### CommentContent 模型
 
-`Wsmallnews\Comment\Models\CommentContent`（继承 `SupportModel`，可通过 `config('sn-comment.models.comment_content')` 替换）。
+`Wsmallnews\Comment\Models\CommentContent`（继承 `SupportModel`，可通过 `config('sn.comment.models.comment_content')` 替换）。
 
 @verbatim
 ```php
@@ -187,72 +194,93 @@ class CommentContent extends SupportModel
 
 ### Livewire 前端组件
 
-三个前端组件均继承 `Wsmallnews\Comment\Livewire\Components\Base`（→ `Wsmallnews\Support\Livewire\Base`，使用 `Scopeable` trait）。
+三个前端组件均继承 `Wsmallnews\Comment\Livewire\Components\Base`（→ `Wsmallnews\Support\Livewire\Base`，使用站点上下文 trait）。
 
-#### Comments（评论列表 + 添加评论）
+#### Comments（主体评论树 + 添加评论/回复）
 
-`Wsmallnews\Comment\Livewire\Components\Comments`，注册名 `sn-comment-components-comments`：
+`Wsmallnews\Comment\Livewire\Components\Comments`，注册名 `sn-comment::components.comments`（`Livewire::addNamespace('sn-comment', ...)` 自动发现 `Livewire/` 下组件）：
 
 @verbatim
 ```php
-use CanAddComment;          // $canAddComment = true
-use CanBeContained;         // 支持容器模式
-use CanPagination;          // 分页（已包含 WithPagination，不要重复 use）
-use CommentAction;          // 评论/回复/删除/审核操作
-use HasAuth;                // 认证用户
-use HasCommentStatus;       // $commentStatus
-use HasContentType;         // $contentType
-use HasProperties;          // 自定义属性传递
-use WithoutUrlPagination;   // 非 URL 分页
+use CanBeContained;
+use CommentAction;          // 主体锚点 + 评论/回复操作（不能管理删除/审核）
+use ListsComments;          // 分页 + 空态文案 + 重置分页事件 + applyListVisibility() 钩子
+use InteractsWithActions;
+use InteractsWithSchemas;
 ```
+@endverbatim
 
 属性：
-- `$commentable`（Model）：评论主体模型
+- `$commentable`（?Model，必填）：评论主体；前端 `Comments::mount()` 在为空时抛 `CommentException`
+- `$ids`（array）：限定顶级评论 id（详情弹框传根评论 id）
 - `$parentId`（int，默认 0）：父级评论 ID
 - `$loadChildren`（bool，默认 false）：是否自动加载子评论
-- `$comments`（Collection）：评论集合
+- `$canAddComment`（bool，默认 true）：是否允许新增顶级评论
+- `$canReply`（bool，默认 true）：是否允许回复；非 `normal` 评论始终只读
 
 @endverbatim
+
+列表每次渲染用 `snPaginate()` 重新读前「页码 × 每页」条，不跨请求保存评论集合；视图数据里的 `comments` 是当前已加载的评论。状态可见性由 `applyListVisibility()` 叠加 `Comment::visibleTo($this->getAuthUser())`：访客只看 `normal`，登录用户额外看到自己的 `unaudited` / `rejected`，`hidden` 不向作者展示；面板列表不叠加该 scope，显示全部状态。列表每次查询都 `with('commentContent')`，不依赖组件的 `contentType`。
+
+只有 `parentId === 0` 的顶级列表在 `applyListCounts()` 中带 `Comment::withRepliesCount()`（`withCount(['replies as replies_count' => ...])`），前端按查看者可见性计数、面板计全部状态；计数通过 `initialRepliesCount` 锁定属性传给子级 `Comment`，子级不再逐条查询。`parentId !== 0` 的回复列表没有子级，直接传 `0`。前端组件不再声明 `partition` / `allPartitions`。
 
 **使用示例：**
 
 @verbatim
 ```blade
-{{-- 在某文章页面显示评论 --}}
-<livewire:sn-comment-components-comments
+{{-- 在某文章页面显示评论树 --}}
+<livewire:sn-comment::components.comments
     :commentable="$post"
-    content-type="textarea"
+    :content-type="\Wsmallnews\Support\Enums\ContentType::Textarea"
     :can-add-comment="true"
+    :can-reply="true"
     :empty-label="'暂无评论'"
 />
 
-{{-- 富文本模式评论 --}}
-<livewire:sn-comment-components-comments
-    :commentable="$article"
-    content-type="richtext"
-    comment-status="normal"
+{{-- 详情弹框：主体树只回复、不新增顶级评论 --}}
+<livewire:sn-comment::components.comments
+    :commentable="$root->commentable"
+    :ids="[$root->id]"
+    :load-children="true"
+    :can-add-comment="false"
+    :can-reply="true"
 />
 ```
 @endverbatim
 
-#### Comment（单条评论展示 + 展开子评论 + 点赞）
+#### IdentityComments（身份平铺列表）
 
-`Wsmallnews\Comment\Livewire\Components\Comment`，注册名 `sn-comment-components-comment`：
+`Wsmallnews\Comment\Livewire\Components\IdentityComments`，注册名 `sn-comment::components.identity-comments`：
 
 属性：
-- `$commentable`（Model）：评论主体
+- `$identity`（Model，必填）：身份锚点；通过其 `Commenter` / `BeReplyer` 关联查询
+- `$tab`（string，默认 `commenter`）：`commenter`（TA 发表的评论）/ `beReplyer`（回复 TA 的评论），用 `switchTab(string $tab)` 切换并重置分页
+- `$partition`（?string，来自 `ScopedBySite`）、`$allPartitions`（bool，默认 false）：身份列表的数据空间
+- `$authUser`：操作身份（`HasAuth`），用于 `visibleTo()` 与点赞
+- `$contained`、分页属性与空态文案同上
+
+查询不平铺层级：不加 `parent_id = 0`，评论与回复都直接出现在行里；每行支持查看内容弹框、点赞与查看详情弹框。查看详情取 `parent_id ?: id` 定位根评论，弹框内嵌 `<livewire:sn-comment::components.comments :commentable="root->commentable" :ids="[root->id]" :load-children="true" :can-add-comment="false" :can-reply="true">`；主体已删除时退化为只读展示当前单条。
+
+#### Comment（单条评论展示 + 展开子评论 + 点赞）
+
+`Wsmallnews\Comment\Livewire\Components\Comment`，注册名 `sn-comment::components.comment`：
+
+属性：
+- `$commentable`（?Model）：评论主体
 - `$comment`（CommentModel）：当前评论实例
+- `$initialRepliesCount`（?int，默认 null）：父级顶级列表聚合出的回复数；null 时回退为一次查询
 - `$loadChildren`（bool，默认 false）：是否展开子评论
 
 方法：
 - `startLoadChildren()`：展开子评论
 - `hiddenChildren()`：收起子评论
+- `visibleRepliesCount()`：当前查看者可见的回复数（优先 `initialRepliesCount`）
 - `toggleLike()`：点赞/取消点赞，未登录时发送失败通知
 
 @verbatim
 ```blade
 {{-- 往往在 comments 组件内部递归使用 --}}
-<livewire:sn-comment-components-comment
+<livewire:sn-comment::components.comment
     :commentable="$commentable"
     :comment="$comment"
     :load-children="false"
@@ -277,7 +305,7 @@ class Base extends BaseComponent    // Wsmallnews\Support\Livewire\Base
 
 ### Filament 资源
 
-CommentResource 提供评论的 CRUD 管理，支持 Scopeable 和插件配置：
+CommentResource 提供评论的 CRUD 管理，支持站点/分区和插件配置：
 
 ```php
 use Wsmallnews\Comment\Filament\Resources\Comments\BaseResource;
@@ -304,41 +332,35 @@ Filament 面板中的评论组件直接继承 `Filament\Pages\BasePage`，更适
 
 #### Comments（面板评论列表）
 
-`Wsmallnews\Comment\Filament\Pages\Comment\Components\Comments`，注册名 `sn-comment-fi-comments`：
+`Wsmallnews\Comment\Filament\Pages\Comment\Components\Comments`，注册名 `sn-comment-fi-comment-components::comments`：
 
-使用与 Livewire 版本相同的 traits，但直接继承 `BasePage`。视图为 `sn-comment::filament.pages.comment.components.comments`。
+使用 `CanBeContained` / `ListsComments` / `ManagesComments`（含 `CommentAction`），直接继承 `BasePage`。视图为 `sn-comment::filament.pages.comment.components.comments`。
 
-额外属性：
-- `$commenter`（?Model）：按评论者筛选
-- `$beReplyer`（?Model）：按被回复者筛选
+属性：`$commentable`（主体树；为空即无锚点站点树）、`$partition` / `$allPartitions`（无锚点列表的站点数据空间）、`$ids`、`$parentId`、`$loadChildren`、`$canAddComment`、`$canReply`。面板列表不叠加可见性 scope，显示全部状态。
 
-`getViewData()` 按优先级构建查询：
-1. `$commentable` → `commentable->comments()`
-2. `$commenter` → `commenter->comments()`
-3. `$beReplyer` → `beReplyer->beReplyComments()`
-4. 默认 → `CommentModel::query()`（所有评论）
+`commentQuery()` 只分两支：`$commentable` → `commentable->comments()`；否则 `CommentModel::query()`。`commentQueryContext()` 对主体查询只保留主体的 `tenant()` 规则，对无锚点查询叠加 `siteContext($this->contextPartition())`（`contextPartition()` = `$allPartitions ? null : $partition`）。身份平铺查看交给 Filament 评论 Resource 的 `commenter` / `beReplyer` 筛选。
 
 #### Comment（面板单条评论）
 
-`Wsmallnews\Comment\Filament\Pages\Comment\Components\Comment`，注册名 `sn-comment-fi-comment`：
+`Wsmallnews\Comment\Filament\Pages\Comment\Components\Comment`，注册名 `sn-comment-fi-comment-components::comment`：
 
 与 Livewire 版本功能相同，但继承 `BasePage`。视图为 `sn-comment::filament.pages.comment.components.comment`。
 
-在 mount 时自动设置认证用户：`$this->authUser(Filament::auth()->user())`。
+在 mount 时自动设置认证用户：`$this->authUser(Filament::auth()->user())`（仅当用户实现 `HasSnIdentifiable`）。展开回复的数量由 `initialRepliesCount` 传入（面板顶级列表聚合全部状态的 `replies_count`），未传时 `repliesCount()` 查询一次；管理动作来自 `ManagesComments`。
 
 #### 面板 Widget 包装器
 
-`Wsmallnews\Comment\Filament\Pages\Comment\Widgets\Comment`，视图为 `sn-comment::filament.pages.comment.widgets.comment`。在 Filament 页面中作为 Widget 嵌入渲染。
+`Wsmallnews\Comment\Filament\Pages\Comment\Widgets\Comment`，视图为 `sn-comment::filament.pages.comment.widgets.comment`。仅用于有主体（`$record`）的记录页，记录即评论主体；无 `$record` 时不渲染，身份查询交给前端 `IdentityComments` 与面板资源筛选。
 
 @verbatim
 ```blade
 {{-- 在 Filament 页面中使用 --}}
-<x-filament-widgets::widgets>
-    <livewire:sn-comment-fi-comments
+<x-filament-widgets::widget>
+    <livewire:sn-comment-fi-comment-components::comments
         :commentable="$record"
         content-type="richtext"
     />
-</x-filament-widgets::widgets>
+</x-filament-widgets::widget>
 ```
 @endverbatim
 
@@ -384,8 +406,7 @@ abstract class Base extends Page
 继承 `Base`，注册到 Filament 面板。使用 `BelongsToParent`、`BelongsToTenant`、`HasGlobalSearch`、`HasLabels`、`HasNavigation`、`HasCustomProperties` traits。
 
 核心方法覆盖：
-- `getScopeType()` / `getScopeId()` → 从注册声明读取（CanBeConfigured，宿主站点派生）
-- `getScopeId()` → 同上
+- `getPartition()` → 从注册声明读取；站点从当前 `SiteContext` 取（panel 即站点）
 - `getContentType()` → 优先从自定义属性读取
 - `getCommentStatus()` → 仅从自定义属性读取
 - `getEmptyLabel()` / `getEmptyTipLabel()` → 优先从自定义属性，fallback 到 parent
@@ -396,55 +417,24 @@ abstract class Base extends Page
 
 `Wsmallnews\Comment\Livewire\Concerns\CommentAction`：
 
-提供 8 个 Action 方法和 3 个私有表单组件方法：
+提供评论/回复 Action 与编辑表单：
 
-**Filament Actions（面板用）：**
-- `filamentCommentAction()`：CreateAction，添加评论
-- `filamentReplyAction()`：CreateAction（link 样式），回复评论
-- `filamentDeleteAction()`：删除评论（使用 `ActionComponents::deleteAction`）
-- `filamentStatusAction()`：审核评论状态（Radio 切换）
+- `commentAction()` / `replyAction()`：前端新增评论 / 回复
+- `ManagesComments` 另外提供面板用的 `filamentCommentAction()` / `filamentReplyAction()` / `filamentDeleteAction()` / `filamentStatusAction()`
+- `commentQuery()`：`$commentable` → 主体关联；否则无锚点整站查询（只给面板站点树/弹框用）
+- `commentQueryContext(Builder)`：无锚点查询叠加 `siteContext($this->contextPartition())`
+- `findComment($key)`：行内动作按 id 定位的唯一入口，只在当前锚点范围内取记录
+- `composeCommentAction()`：可见性与服务端 `writeComment()` 双重守卫；`canReply` 与 `canAddComment` 分开控制，回复只允许挂在 `normal` 评论上
+- `editorSchema(?Comment $parentComment)`：按 `getContentType()` 生成 Textarea+图片 / RichEditor / MarkdownEditor 表单
+- `writeComment()`：授权后统一调用 `CommentService::create()` / `reply()` 并派发 Livewire 事件
 
-**通用 Actions（前端用）：**
-- `commentAction()`：CreateAction，添加评论
-- `replyAction()`：CreateAction（link 样式），回复评论
-
-**私有方法：**
-- `configureAction(CreateAction, $type)`：核心配置方法，处理创建/回复的完整流程
-- `getTextareaComponents($parentComment)`：文本域 + 图片上传
-- `getRichtextComponents($parentComment)`：富文本编辑器（通过 commentContent 关联）
-- `getMarkdownComponents($parentComment)`：Markdown 编辑器（通过 commentContent 关联）
-
-`configureAction()` 的关键逻辑：
-
-1. 根据 `$this->contentType` 选择表单组件
-2. 处理回复场景：自动填充 `parent_id`、`be_replyer_*` 字段
-3. 创建模型时关联 `commentable`、`commenter`
-4. 提供额外字段：`commenter_name`、`commenter_avatar_url`、`status`、`content_type`
-5. 回复时自动递增上级评论的 `counter->comment_num`
-6. sticky modal、根据内容类型设置宽度
-
-@verbatim
-```php
-// configureAction 中的 using 回调关键逻辑
-$parentCommentId = $arguments['id'] ?? null;
-$parentComment = $parentCommentId ? Utils::getCommentModel()::find($parentCommentId) : null;
-
-if ($parentComment) {
-    $data['parent_id'] = $parentComment->parent_id ?: $parentComment->id;
-    $data['be_replyer_type'] = $parentComment->commenter_type;
-    $data['be_replyer_id'] = $parentComment->commenter_id;
-    $data['be_replyer_name'] = $parentComment->commenter_name;
-    $data['be_replyer_avatar_url'] = $parentComment->commenter_avatar_url;
-}
-```
-@endverbatim
+编辑器类型由 support 包的 `HasContentType` 提供（`getContentType()` / `isFormattedContent()`，`contentType` 不锁定），`CommentAction` 与面板 Widget 覆写 `defaultContentType()` 取 `Utils::getDefaultContentType()`；`commentStatus` 由 `HasCommentStatus` 提供。
 
 #### 其他 Concerns
 
 | Trait | 文件 | 说明 |
 |---|---|---|
-| `CanAddComment` | `Livewire\Concerns\CanAddComment` | `$canAddComment = true`，控制组件是否允许用户添加评论 |
-| `CanComment` | `Livewire\Concerns\CanComment` | `$canComment = true`，控制是否可评论（与 `CanAddComment` 独立） |
+| `CanAddComment` | `Livewire\Concerns\CanAddComment` | `$canAddComment = true` / `$canReply = true`，分开控制新增顶级评论与回复 |
 | `HasCommentStatus` | `Livewire\Concerns\HasCommentStatus` | `$commentStatus = null`，用于设置评论发布后的默认状态 |
 
 ### Service Provider
@@ -466,23 +456,27 @@ if ($parentComment) {
 // 模型别名
 Relation::enforceMorphMap(['sn-comment' => Utils::getCommentModel()]);
 
-// Filament 面板组件（BasePage 继承）
-Livewire::component('sn-comment-fi-comments', Comments::class);
-Livewire::component('sn-comment-fi-comment', Comment::class);
+// Livewire 前端组件（自动发现 Livewire/ 目录）
+Livewire::addNamespace(namespace: 'sn-comment', classNamespace: 'Wsmallnews\Comment\Livewire');
+// → sn-comment::components.comments / sn-comment::components.comment / sn-comment::components.identity-comments
 
-// Livewire 前端组件
-Livewire::component('sn-comment-components-comments', ComponentsComments::class);
-Livewire::component('sn-comment-components-comment', ComponentsComment::class);
+// Filament 面板组件（自动发现 Filament/Pages/Comment/Components/ 目录）
+Livewire::addNamespace(
+    namespace: 'sn-comment-fi-comment-components',
+    classNamespace: 'Wsmallnews\Comment\Filament\Pages\Comment\Components'
+);
+// → sn-comment-fi-comment-components::comments / sn-comment-fi-comment-components::comment
 
-// Stubs 发布
-// Filament 资源注册
-// 图标注册
+// 模块身份登记（ModuleRegistry，plugin: null：本包没有 Filament 插件）
+ModuleRegistry::register(new Module(id: 'sn-comment', namespace: 'Wsmallnews\Comment', plugin: null));
 ```
 @endverbatim
 
+面板接入资源 / 页面由宿主 panel 自己声明：`$panel->resources([CommentResource::class])->pages([CommentPage::class])`。
+
 ### 配置
 
-`config/sn-comment.php`：
+`config/sn/comment.php`：
 
 @verbatim
 ```php
@@ -493,7 +487,6 @@ return [
         'comment' => Models\Comment::class,         // 可替换
         'comment_content' => Models\CommentContent::class,  // 可替换
     ],
-    'file_directory' => 'sn/comment/',       // 文件上传基础目录
 ];
 ```
 @endverbatim
@@ -504,17 +497,14 @@ return [
 
 | 方法 | 说明 |
 |---|---|
-| `getConfig(?string $name, $default)` | 读取 `sn-comment` 配置（dot notation） |
-| `getScopeableContext()` | 由当前 Site 派生 ScopeableContext 值对象 |
-| `getScopeable()` | 返回 `['scope_type' => '...', 'scope_id' => 0]` |
-| `getScopeType()` | 获取默认 scope_type |
-| `getScopeId()` | 获取默认 scope_id |
-| `getDefaultContentType()` | 获取默认内容类型 |
-| `getDefaultCommentStatus()` | 获取默认评论状态 |
-| `getModel(string $name, bool $shouldException = true)` | 获取配置的模型类名，`false` 时不抛异常 |
+| `getConfig(?string $name, $default)` | 读取 `sn.comment` 配置（dot notation） |
 | `getCommentModel()` | `getModel('comment')` 快捷方式 |
 | `getCommentContentModel()` | `getModel('comment_content')` 快捷方式 |
-| `getFileDirectory(?string $type)` | 获取文件目录（自动追加日期），如 `sn/comment/comments/20260530` |
+| `getDefaultContentType()` | 默认评论内容类型 |
+| `getDefaultCommentStatus()` | 默认评论状态 |
+| `getModel(string $name, bool $shouldException = true)` | 获取配置的模型类名，`false` 时不抛异常 |
+
+上传目录统一调用 `Wsmallnews\Support\Support\Utils::getFileDirectory('comment/comments')`，路径为 `sn/{site}/comment/comments/{Ymd}`，包内不再提供 `getFileDirectory()`。
 
 ### Testing
 
@@ -522,7 +512,7 @@ return [
 
 ### Facade
 
-`Wsmallnews\Comment\Facades\Comment`，accessor 为 `\Wsmallnews\Comment\Comment::class`（空壳类，仅用于 Facade 注册）。
+`Wsmallnews\Comment\Facades\Comment`，accessor 为 `CommentService::class`（写入口，不再有 recount 方法）。
 
 ### 正确命名空间速查
 
@@ -547,11 +537,12 @@ return [
 ### 常见错误
 
 - **评论主体模型必须 use `Commentable` trait**，否则 `$post->comments()` 关联查询不存在。
-- **评论者模型需要 `getFilamentName()` 方法**，`CommentAction::configureAction()` 在创建评论时会调用 `$user->getFilamentName()` 填充 `commenter_name` 字段。
+- **评论者模型需要实现 `HasSnIdentifiable`（提供 `getSnName()` / `getSnAvatarUrl()`）**，`CommentService` 创建评论时会调用它们填充 `commenter_name` / `commenter_avatar_url`。
 - **`CanPagination` 已包含 `WithPagination`**，不要在 Livewire/Filament 组件中重复 `use WithPagination`。
-- **counter 字段使用 JSON 格式**，模型中需配合 support 包的 `CounterCast` 使用：`'counter' => CounterCast::class`。使用 `incrementJson('counter->comment_num')` 而非直接赋值。
-- **格式化内容需预加载关联**：RichText/Markdown 模式下，评论列表查询需 `.when($this->isFormattedContent(), fn($q) => $q->with('commentContent'))`，否则 commentContent 为 null。
-- **`content` 字段在格式化模式下为 null**：Richtext/Markdown 内容存储在 `sn_comment_contents` 表，`sn_comments.content` 仅在 Textarea 模式下使用。
+- **`counter` 字段使用 JSON 格式**，模型中配合 support 包的 `CounterCast`：`'counter' => CounterCast::class`。评论数量实时查询 `replies()`，`counter` 只保留 preference 维护的 `like_num`。
+- **评论列表查询总是 `with('commentContent')`**：每行评论自带 `content_type`，与组件传入的 `contentType`（编辑器输入类型）无关。
+- **`content` 字段在格式化模式下为 null**：Richtext/Markdown 内容存储在 `sn_comment_contents` 表，`sn_comments.content` 仅在 Textarea 模式下使用；模板展示统一传 `:content-type="$comment->content_type" :content="$comment->raw_content"`（`raw_content` 按类型取对应字段），由 support 的 `x-sn-support::content` 渲染并默认净化；不要写死 `Textarea` 传预先渲染的 HTML。
+- **授权统一走 `CommentPolicy`（Gate）**：仅在面板内且用户支持 Shield/Spatie `checkPermissionTo()` 时按权限节点判定——`viewAny`→`view_any_comment`（资源列表、`CommentPage`、评论 Widget 共用）、`view`→`view_comment`、`delete`→`delete_comment`、`deleteAny`→`delete_any_comment`、`audit`→`audit_comment`、`restore`/`restoreAny`→`restore_comment`/`restore_any_comment`；`forceDelete` 永远拒绝。前台发表评论/回复只校验登录身份与 `canAddComment`/`canReply`，不检查 `create_comment`；评论没有编辑功能，不需要 `update_comment` 节点。非面板上下文（即使前端 User 有 `checkPermissionTo()`）或无 Spatie 权限 API 时回退默认规则（查看开放、作者或面板用户可删、面板用户可审核）。自定义面板 Action 必须显式 `authorize()`，不要依赖按钮隐藏。
 - **面板组件 mount 时需设置 authUser**：`$this->hasAuthUser() || $this->authUser(Filament::auth()->user())`，否则 `CommentAction` 中的认证检查会失败。
 - **`sn-comment` morph map**：在 `CommentServiceProvider::packageBooted()` 中通过 `Relation::enforceMorphMap` 注册，确保所有多态查询使用别名而非全类名。
 - **`Utils::getModel()` 默认会抛异常**，传递 `false` 作为第二个参数以允许返回 `null`。
