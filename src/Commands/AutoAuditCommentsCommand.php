@@ -3,41 +3,41 @@
 namespace Wsmallnews\Comment\Commands;
 
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 use Wsmallnews\Comment\Enums\CommentStatus;
-use Wsmallnews\Comment\Services\CommentCounterService;
+use Wsmallnews\Comment\Services\CommentService;
 use Wsmallnews\Comment\Support\Utils;
 
+/**
+ * Publishes the comments that waited for a review longer than the configured delay.
+ * It runs without a site or tenant, so it covers every data space: comments an
+ * auditor or the panel moved away from `unaudited` are never touched.
+ */
 class AutoAuditCommentsCommand extends Command
 {
     protected $signature = 'sn-comment:auto-audit';
 
-    protected $description = 'Auto audit comments created since last run';
+    protected $description = 'Publish comments that waited for review longer than the configured delay';
 
     public function handle(): int
     {
-        $lastProcessedId = (int) cache('sn_comment_auto_audit_last_id', 0);
+        $delay = (int) Utils::getConfig('schedule_auto_audit.delay_minutes', 0);
 
         $comments = Utils::getCommentModel()::query()
-            ->when($lastProcessedId > 0, fn ($q) => $q->where('id', '>', $lastProcessedId))
             ->where('status', CommentStatus::Unaudited)
+            ->when($delay > 0, fn ($query) => $query->where('created_at', '<=', now()->subMinutes($delay)))
             ->orderBy('id')
-            ->get();
+            ->lazyById(200);
 
-        $maxId = $lastProcessedId;
+        $published = 0;
 
         foreach ($comments as $comment) {
-            $oldStatus = $comment->status;
-            $comment->update(['status' => CommentStatus::Normal]);
-            CommentCounterService::afterStatusChanged($comment, $oldStatus, CommentStatus::Normal);
+            DB::transaction(fn () => app(CommentService::class)->changeStatus($comment, CommentStatus::Normal));
 
-            $maxId = max($maxId, $comment->getKey());
+            $published++;
         }
 
-        if ($maxId > $lastProcessedId) {
-            cache()->put('sn_comment_auto_audit_last_id', $maxId);
-        }
-
-        $this->info("Auto audited {$comments->count()} comments. Last ID: {$maxId}");
+        $this->info("Published {$published} comments that waited more than {$delay} minutes.");
 
         return self::SUCCESS;
     }

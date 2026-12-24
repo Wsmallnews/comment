@@ -11,18 +11,25 @@ use Filament\Support\Facades\FilamentIcon;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Livewire;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
 use Wsmallnews\Comment\Commands\AutoAuditCommentsCommand;
 use Wsmallnews\Comment\Commands\CommentInstallCommand;
+use Wsmallnews\Comment\Observers\CommentObserver;
+use Wsmallnews\Comment\Policies\CommentPolicy;
+use Wsmallnews\Comment\Services\CommentService;
 use Wsmallnews\Comment\Support\Utils;
+use Wsmallnews\Support\Concerns\RegistersSnConfig;
 use Wsmallnews\Support\Features\Modules\Module;
 use Wsmallnews\Support\Features\Modules\ModuleRegistry;
 use Wsmallnews\Support\Helpers\ScheduleHelper;
 
 class CommentServiceProvider extends PackageServiceProvider
 {
+    use RegistersSnConfig;
+
     public static string $name = 'sn-comment';
 
     public static string $viewNamespace = 'sn-comment';
@@ -31,7 +38,6 @@ class CommentServiceProvider extends PackageServiceProvider
     {
         $package->name(static::$name)
             ->hasCommands($this->getCommands())
-            ->hasConfigFile()
             ->hasMigrations($this->getMigrations())
             ->hasTranslations()
             ->hasViews(static::$viewNamespace);
@@ -39,6 +45,10 @@ class CommentServiceProvider extends PackageServiceProvider
 
     public function packageRegistered(): void
     {
+        $this->registerSnConfig();
+
+        $this->app->singleton(CommentService::class);
+
         // 模块身份登记（ModuleRegistry 单一事实源：类反查/存在性校验/插件实例）
         ModuleRegistry::register(new Module(
             id: static::$name,
@@ -53,6 +63,12 @@ class CommentServiceProvider extends PackageServiceProvider
         Relation::enforceMorphMap([
             'sn-comment' => Utils::getCommentModel(),
         ]);
+
+        // Every write announces itself, whatever path it took.
+        Utils::getCommentModel()::observe(CommentObserver::class);
+
+        // A host with finer rules registers its own policy for the comment model.
+        Gate::policy(Utils::getCommentModel(), CommentPolicy::class);
 
         // Asset Registration
         FilamentAsset::register(

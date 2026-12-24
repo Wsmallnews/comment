@@ -6,9 +6,7 @@ namespace Wsmallnews\Comment\Support;
 
 use Wsmallnews\Comment\Enums\CommentStatus;
 use Wsmallnews\Comment\Exceptions\CommentException;
-use Wsmallnews\Support\Data\ScopeableContext;
 use Wsmallnews\Support\Enums\ContentType;
-use Wsmallnews\Support\Features\Site\SiteContext;
 
 /**
  * Utility class for Comment package configuration and helpers.
@@ -23,7 +21,7 @@ class Utils
      */
     public static function getConfig(?string $name = null, mixed $default = null): mixed
     {
-        $config = config('sn-comment');
+        $config = config('sn.comment');
 
         return $name ? (data_get($config, $name) ?? $default) : $config;
     }
@@ -81,15 +79,5 @@ class Utils
     public static function getCommentContentModel(): string
     {
         return self::getModel('comment_content');
-    }
-
-    /**
-     * Get file directory path with optional type and date.
-     *
-     * @param  string|null  $type  Directory type
-     */
-    public static function getFileDirectory(?string $type = null): string
-    {
-        return self::getConfig('file_directory', 'sn/comment/') . ($type ? $type . '/' : '') . date('Ymd');
     }
 }
