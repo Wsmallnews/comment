@@ -28,6 +28,19 @@ return [
         'reply_target_removed' => '被回复的评论已不存在',
         'subject_removed' => '评论主体已不存在',
     ],
+    'permissions' => [
+        'group' => '评论',
+        'abilities' => [
+            'view_any' => '查看评论',
+            'view' => '查看评论详情',
+            'create' => '发表回复评论',
+            'delete' => '删除评论',
+            'delete_any' => '批量删除评论',
+            'audit' => '审核评论',
+            'restore' => '恢复评论',
+            'restore_any' => '批量恢复评论',
+        ],
+    ],
     'status' => '状态',
     'flat_list' => [
         'written' => 'TA 发表的评论',

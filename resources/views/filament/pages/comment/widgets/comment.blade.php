@@ -4,6 +4,7 @@
             :empty-label="$emptyLabel" :empty-tip-label="$emptyTipLabel"
             :partition="$partition"
             :can-add-comment="$canAddComment" :can-reply="$canReply"
+            :permission-partition="'main'"
             :commentable="$commentable"
             :content-type="$this->getContentType()" :comment-status="$commentStatus"
             page-name="comment-page"

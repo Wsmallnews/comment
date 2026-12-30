@@ -20,6 +20,7 @@
                         :commentable="$commentable" :comment="$comment" :auth-user="$authUser"
                         :initial-replies-count="$parentId === 0 ? ($comment->replies_count ?? 0) : 0"
                         :content-type="$this->getContentType()" :comment-status="$commentStatus"
+                        :permission-partition="$permissionPartition"
                         :can-add-comment="$canAddComment" :can-reply="$canReply"
                         :load-children="$loadChildren"
                         :key="'fi-components-sn-comment:' . $comment->id"

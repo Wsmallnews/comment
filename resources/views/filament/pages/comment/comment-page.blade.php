@@ -10,6 +10,7 @@
     <livewire:sn-comment-fi-comment-components::comments
         :empty-label="$emptyLabel" :empty-tip-label="$emptyTipLabel"
         :partition="$partition"
+        :permission-partition="$partition"
         :can-add-comment="false" :can-reply="false"
         :content-type="$contentType" :comment-status="$commentStatus"
         page-type="paginator"

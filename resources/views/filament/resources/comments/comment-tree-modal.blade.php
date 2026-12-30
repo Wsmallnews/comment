@@ -1,6 +1,7 @@
 @if ($rootComment && $commentable)
     <livewire:sn-comment-fi-comment-components::comments
         :partition="$rootComment->partition"
+        :permission-partition="$permissionPartition"
         :ids="[$rootComment->id]"
         :commentable="$commentable"
         :load-children="true"

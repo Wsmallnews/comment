@@ -28,6 +28,19 @@ return [
         'reply_target_removed' => 'The comment being replied to no longer exists.',
         'subject_removed' => 'The commented content no longer exists.',
     ],
+    'permissions' => [
+        'group' => 'Comments',
+        'abilities' => [
+            'view_any' => 'View comments',
+            'view' => 'View comment details',
+            'create' => 'Post comments and replies',
+            'delete' => 'Delete comments',
+            'delete_any' => 'Bulk delete comments',
+            'audit' => 'Audit comments',
+            'restore' => 'Restore comments',
+            'restore_any' => 'Bulk restore comments',
+        ],
+    ],
     'status' => 'Status',
     'flat_list' => [
         'written' => 'Comments by this user',

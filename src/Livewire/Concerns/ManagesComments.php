@@ -3,10 +3,7 @@
 namespace Wsmallnews\Comment\Livewire\Concerns;
 
 use Filament\Actions\Action;
-use Filament\Facades\Filament;
 use Filament\Forms;
-use Illuminate\Auth\Access\Gate;
-use Illuminate\Contracts\Auth\Access\Gate as GateContract;
 use Wsmallnews\Comment\Enums\CommentStatus;
 use Wsmallnews\Comment\Models\Comment;
 use Wsmallnews\Comment\Services\CommentService;
@@ -34,7 +31,6 @@ trait ManagesComments
     {
         return ActionComponents::deleteAction('filamentDelete')
             ->modalDescription(__('sn-comment::comment.comment_resource.action.delete_description'))
-            ->visible(fn (): bool => $this->canManage('delete'))
             ->action(function (Action $action, array $arguments): void {
                 $comment = $this->managementTarget($arguments);
 
@@ -43,9 +39,6 @@ trait ManagesComments
                     $action->failure();
                     $action->halt();
                 }
-
-                // The Gate decides, whether or not the button was drawn.
-                $this->managementGate()->authorize('delete', $comment);
 
                 app(CommentService::class)->delete($comment);
 
@@ -62,7 +55,6 @@ trait ManagesComments
             ->modalHeading(__('sn-comment::comment.action.audit_status_action_heading'))
             ->successNotificationTitle(__('sn-comment::comment.action.audit_status_action_success_notification_title'))
             ->defaultColor('info')
-            ->visible(fn (): bool => $this->canManage('audit'))
             ->schema(fn (array $arguments): array => [
                 Forms\Components\Radio::make('status')
                     ->label(__('sn-comment::comment.status'))
@@ -79,8 +71,6 @@ trait ManagesComments
                     $action->failure();
                     $action->halt();
                 }
-
-                $this->managementGate()->authorize('audit', $comment);
 
                 $status = CommentStatus::tryFrom((string) ($data['status'] ?? '')) ?? $comment->status;
 
@@ -103,26 +93,5 @@ trait ManagesComments
         }
 
         return $this->findComment($arguments['key'] ?? null);
-    }
-
-    /**
-     * The Gate of the signed-in panel user. Moderating needs no identity contract:
-     * writing a comment does (the name and avatar are copied from it), moderating does not.
-     */
-    private function managementGate(): Gate
-    {
-        /** @var Gate $gate */
-        $gate = clone app(GateContract::class);
-
-        return $gate->forUser(Filament::auth()->user());
-    }
-
-    private function canManage(string $ability): bool
-    {
-        if (! property_exists($this, 'comment') || ! $this->comment instanceof Comment) {
-            return false;
-        }
-
-        return $this->managementGate()->allows($ability, $this->comment);
     }
 }

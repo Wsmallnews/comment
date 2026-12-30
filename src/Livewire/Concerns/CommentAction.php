@@ -6,8 +6,6 @@ use Filament\Actions\Action;
 use Filament\Forms;
 use Filament\Schemas\Components\Component;
 use Filament\Support\Enums\Width;
-use Illuminate\Auth\Access\Gate;
-use Illuminate\Contracts\Auth\Access\Gate as GateContract;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Livewire\Attributes\Locked;
@@ -83,18 +81,6 @@ trait CommentAction
         return blank($key) ? null : $this->commentQueryContext($this->commentQuery())->find($key);
     }
 
-    /** The Gate of whoever is signed in; a guest resolves to null, which denies every ability. */
-    protected function gate(): Gate
-    {
-        // Gate::forUser() replaces the resolver of the shared singleton: the clone keeps the acting
-        // identity out of every other authorization of this request and of the next request.
-        // The container binds the contract, not the class, which is why it is resolved by the contract.
-        /** @var Gate $gate */
-        $gate = clone app(GateContract::class);
-
-        return $gate->forUser($this->getAuthUser());
-    }
-
     protected function composeCommentAction(Action $action, bool $reply): Action
     {
         return $action
@@ -107,7 +93,7 @@ trait CommentAction
                 $this->writeComment($action, $data, $arguments);
             })
             ->visible(function () use ($reply): bool {
-                if ($this->commentable === null || ! $this->gate()->allows('create', [Utils::getCommentModel(), $this->commentable])) {
+                if ($this->commentable === null || $this->getAuthUser() === null) {
                     return false;
                 }
 
@@ -150,8 +136,6 @@ trait CommentAction
             $action->failure();
             $action->halt();
         }
-
-        $this->gate()->authorize('create', [Utils::getCommentModel(), $this->commentable]);
 
         $service = app(CommentService::class);
 

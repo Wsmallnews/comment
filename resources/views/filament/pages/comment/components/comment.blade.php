@@ -106,6 +106,7 @@
                             :parent-id="$comment->id"
                             :commentable="$commentable" :auth-user="$authUser"
                             :content-type="$this->getContentType()" :comment-status="$commentStatus"
+                            :permission-partition="$permissionPartition"
                             :can-add-comment="$canAddComment" :can-reply="$canReply"
                             :page-name="$childPageName"
                             page-type="manual"

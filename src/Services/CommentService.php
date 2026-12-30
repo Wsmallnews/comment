@@ -19,7 +19,8 @@ use Wsmallnews\Support\Features\Content\ContentSanitizer;
 /**
  * The only write path of the comment domain, never tied to a Livewire component.
  * Callers own the transaction boundary; domain events dispatch after the outermost commit.
- * Who may call it is the caller's decision (CommentPolicy + Gate).
+ * White-box write helper: callers own identity and business-rule authorization
+ * (front-end components never go through the panel CommentPolicy).
  */
 class CommentService
 {
