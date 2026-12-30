@@ -202,30 +202,20 @@ With `sn.comment.schedule_auto_audit.enabled` on, the scheduled `sn-comment:auto
 
 ## Authorization
 
-`CommentPolicy` is registered for the comment model. Inside a Filament panel, when the acting user exposes Spatie's `checkPermissionTo()` (as Shield users do), moderation checks these Shield permission names:
+The package registers one `comment` permission group through `wsmallnews/support` (`PermissionManager` / `PermissionRegistry`). Panel components check these abilities:
 
-| Policy ability | Permission |
+| Ability | Used by |
 | --- | --- |
-| `viewAny` (resource list, tree page, widget) | `view_any_comment` |
-| `view` (detail, content modal, related tree modal) | `view_comment` |
-| `delete` (moderator; the author may still delete their own comment) | `delete_comment` |
-| `deleteAny` | `delete_any_comment` |
-| `audit` (status changes, single and bulk) | `audit_comment` |
-| `restore`, `restoreAny` | `restore_comment`, `restore_any_comment` |
-| `forceDelete`, `forceDeleteAny` | never allowed |
+| `viewAny` | resource list, `CommentPage`, comment widget |
+| `view` | detail, content modal, related tree modal |
+| `create` | panel comment and reply actions |
+| `delete`, `deleteAny` | delete action and bulk delete |
+| `audit` | status changes, single and bulk |
+| `restore`, `restoreAny` | restore action and bulk restore |
 
-Front-end commenting and replying only require a signed-in identity plus the component's `canAddComment` / `canReply` switches: there is no `create_comment` check. Comments cannot be edited, so there is no `update` ability and no `update_comment` node. `CommentPage` and the comment widget share `view_any_comment`.
+`CommentPolicy` is only the `CommentResource` policy: it extends support's `PanelResourcePolicy` and adds `audit()`. It checks the active resource registration on that registration's partition and has no author bypass; `forceDelete` and `forceDeleteAny` are never allowed. Panel `CommentPage` and comment widget visibility/actions use support's `AuthorizesPanelPage`, `AuthorizesPanelWidget`, and the package's `AuthorizesCommentPanelActions` trait (`filamentComment` / `filamentReply → create`, `filamentDelete → delete`, `filamentStatus → audit`). Resource and page permissions follow each registration's partition; the widget permission always uses the widget module's `main` partition. The action components receive the host permission partition through `permissionPartition` (widget: `main`, page: page registration partition, resource tree modal: resource registration partition) and pass it down to nested comment components.
 
-Without Spatie's permission API, or outside a panel (for example a front-end `User` or `Member` who happens to have `checkPermissionTo()`), the policy falls back to the package defaults: viewing is open, the author or a panel user may delete, and a panel user may moderate. A host with finer rules registers its own policy for the comment model and the default steps aside:
-
-```php
-use Illuminate\Support\Facades\Gate;
-use Wsmallnews\Comment\Support\Utils;
-
-Gate::policy(Utils::getCommentModel(), App\Policies\CommentPolicy::class);
-```
-
-When generating Shield permissions for `CommentResource`, exclude `update_comment` / `view`-only unchanged CRUD entries the package does not expose, and add the custom `audit_comment` node mapped to `CommentPolicy::audit()`.
+Front-end commenting and replying do not use `CommentPolicy` or Gate: the front-end components require a signed-in identity plus `canAddComment` / `canReply` and parent-comment status. Comments cannot be edited, so there is no `update` ability.
 
 ## Content safety
 
@@ -359,8 +349,13 @@ use Wsmallnews\Comment\Filament\Pages\Comment\Widgets\Comment as CommentWidget;
 
 protected function getFooterWidgets(): array
 {
+    $dataSpace = static::getDataSpace();
+
     return [
         CommentWidget::make([
+            'site' => $dataSpace['site'],
+            'moduleId' => static::getModuleId(),
+            'partition' => $dataSpace['partition'],
             'canAddComment' => true,
         ]),
     ];
@@ -369,6 +364,7 @@ protected function getFooterWidgets(): array
 
 | Property | Description | Default |
 | --- | --- | --- |
+| `site`, `moduleId`, `partition` | Data context passed explicitly by the host page/resource (not used for permission scope) | current site, `null`, `main` |
 | `canAddComment`, `canReply` | Whether a top-level comment or a reply may be written from the widget | `true`, `true` |
 | `commentStatus`, `contentType` | Starting status and editor of the comment form | config defaults |
 | `contained`, `emptyLabel`, `emptyTipLabel` | Layout and the texts of the empty state | `true`, `null` |

@@ -2,7 +2,6 @@
 
 namespace Wsmallnews\Comment\Filament\Pages\Comment\Widgets;
 
-use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\Model;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Reactive;
@@ -10,6 +9,7 @@ use Wsmallnews\Comment\Livewire\Concerns\CanAddComment;
 use Wsmallnews\Comment\Livewire\Concerns\HasCommentStatus;
 use Wsmallnews\Comment\Support\Utils;
 use Wsmallnews\Support\Enums\ContentType;
+use Wsmallnews\Support\Filament\Concerns\AuthorizesPanelWidget;
 use Wsmallnews\Support\Filament\Widgets\Base;
 use Wsmallnews\Support\Livewire\Concerns\CanBeContained;
 use Wsmallnews\Support\Livewire\Concerns\HasContentType;
@@ -17,6 +17,7 @@ use Wsmallnews\Support\Livewire\Concerns\HasContentType;
 /** The comment list of one record, embedded in the view page of a Filament resource. */
 class Comment extends Base
 {
+    use AuthorizesPanelWidget;
     use CanAddComment;
     use CanBeContained;
     use HasCommentStatus;
@@ -36,11 +37,6 @@ class Comment extends Base
     protected int | string | array $columnSpan = 'full';
 
     protected string $view = 'sn-comment::filament.pages.comment.widgets.comment';
-
-    public static function canView(): bool
-    {
-        return Filament::auth()->user()?->can('viewAny', Utils::getCommentModel()) ?? false;
-    }
 
     public function getViewData(): array
     {

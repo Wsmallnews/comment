@@ -228,6 +228,7 @@ class CommentTable
                 return view('sn-comment::filament.resources.comments.comment-tree-modal', [
                     'rootComment' => $rootComment,
                     'commentable' => $record->commentable,
+                    'permissionPartition' => $resourceClass::getPartition(),
                 ]);
             });
     }

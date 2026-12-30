@@ -6,6 +6,7 @@ use Filament\Facades\Filament;
 use Filament\Pages\BasePage;
 use Illuminate\Database\Eloquent\Builder;
 use Livewire\Attributes\Locked;
+use Wsmallnews\Comment\Filament\Pages\Comment\Concerns\AuthorizesCommentPanelActions;
 use Wsmallnews\Comment\Livewire\Concerns\ListsComments;
 use Wsmallnews\Comment\Livewire\Concerns\ManagesComments;
 use Wsmallnews\Support\Contracts\HasSnIdentifiable;
@@ -13,6 +14,7 @@ use Wsmallnews\Support\Livewire\Concerns\CanBeContained;
 
 class Comments extends BasePage
 {
+    use AuthorizesCommentPanelActions;
     use CanBeContained;
     use ListsComments;
     use ManagesComments;
@@ -29,6 +31,8 @@ class Comments extends BasePage
 
     public function mount(): void
     {
+        static::authorizePanelPermission('viewAny', static::class, $this->getPanelPermissionOverrides());
+
         // 面板没有前端身份解析，操作人显式交给组件；不是可识别身份的面板用户仍可审核，只是不能以身份发言
         $user = Filament::auth()->user();
 

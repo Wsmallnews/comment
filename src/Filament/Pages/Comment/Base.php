@@ -3,19 +3,19 @@
 namespace Wsmallnews\Comment\Filament\Pages\Comment;
 
 use BackedEnum;
-use Filament\Facades\Filament;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
 use UnitEnum;
 use Wsmallnews\Comment\Enums\CommentStatus;
-use Wsmallnews\Comment\Support\Utils;
 use Wsmallnews\Support\Enums\ContentType;
+use Wsmallnews\Support\Filament\Concerns\AuthorizesPanelPage;
 use Wsmallnews\Support\Filament\Concerns\RequiresConfiguration;
 use Wsmallnews\Support\Filament\Pages\PageConfiguration;
 
 abstract class Base extends Page
 {
+    use AuthorizesPanelPage;
     use RequiresConfiguration;
 
     protected static ?string $configurationClass = PageConfiguration::class;
@@ -39,12 +39,6 @@ abstract class Base extends Page
     protected static CommentStatus $commentStatus = CommentStatus::Normal;
 
     protected string $view = 'sn-comment::filament.pages.comment.comment-page';
-
-    /** The comment tree page shares the resource's `view_any_comment` permission. */
-    public static function canAccess(): bool
-    {
-        return Filament::auth()->user()?->can('viewAny', Utils::getCommentModel()) ?? false;
-    }
 
     public static function getModelLabel(): string
     {

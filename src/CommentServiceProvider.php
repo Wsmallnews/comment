@@ -24,6 +24,8 @@ use Wsmallnews\Comment\Support\Utils;
 use Wsmallnews\Support\Concerns\RegistersSnConfig;
 use Wsmallnews\Support\Features\Modules\Module;
 use Wsmallnews\Support\Features\Modules\ModuleRegistry;
+use Wsmallnews\Support\Features\Permission\PermissionGroup;
+use Wsmallnews\Support\Features\Permission\PermissionRegistry;
 use Wsmallnews\Support\Helpers\ScheduleHelper;
 
 class CommentServiceProvider extends PackageServiceProvider
@@ -63,6 +65,24 @@ class CommentServiceProvider extends PackageServiceProvider
         Relation::enforceMorphMap([
             'sn-comment' => Utils::getCommentModel(),
         ]);
+
+        $registry = $this->app->make(PermissionRegistry::class);
+
+        $registry->register(new PermissionGroup(
+            module: static::$name,
+            key: 'comment',
+            label: fn (): string => __('sn-comment::comment.permissions.group'),
+            abilities: [
+                'viewAny' => fn (): string => __('sn-comment::comment.permissions.abilities.view_any'),
+                'view' => fn (): string => __('sn-comment::comment.permissions.abilities.view'),
+                'create' => fn (): string => __('sn-comment::comment.permissions.abilities.create'),
+                'delete' => fn (): string => __('sn-comment::comment.permissions.abilities.delete'),
+                'deleteAny' => fn (): string => __('sn-comment::comment.permissions.abilities.delete_any'),
+                'audit' => fn (): string => __('sn-comment::comment.permissions.abilities.audit'),
+                'restore' => fn (): string => __('sn-comment::comment.permissions.abilities.restore'),
+                'restoreAny' => fn (): string => __('sn-comment::comment.permissions.abilities.restore_any'),
+            ],
+        ));
 
         // Every write announces itself, whatever path it took.
         Utils::getCommentModel()::observe(CommentObserver::class);
