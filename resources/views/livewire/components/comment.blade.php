@@ -1,6 +1,5 @@
 @php
     use Filament\Support\Icons\Heroicon;
-    use Illuminate\Support\Arr;
     use Wsmallnews\Comment\Enums\CommentStatus;
 
     $childPageName = 'ccp_' . $comment->id . '_children';
@@ -12,7 +11,7 @@
         <div class="w-8 h-8 @md:w-10 @md:h-10 shrink-0 rounded-full overflow-hidden bg-gray-100 dark:bg-gray-800">
             @if ($comment->commenter_avatar_url)
                 <x-filament::avatar
-                    :src="files_url($comment->commenter_avatar_url)"
+                    :src="media_url($comment->commenter_avatar_url)"
                     :alt="$comment->commenter_name ?: __('sn-comment::comment.anonymized')"
                     size="lg"
                 />
@@ -51,12 +50,7 @@
                         :content="$comment->raw_content"
                     />
 
-                    @if ($comment->images)
-                        @php
-                            $galleries = Arr::map($comment->images, function ($gallery) {
-                                return files_url($gallery);
-                            });
-                        @endphp
+                    @if ($galleries = media_urls($comment->images))
                         <x-sn-support::lightbox class="w-full" :galleries="$galleries" thumb-class="size-20" />
                     @endif
                 </div>

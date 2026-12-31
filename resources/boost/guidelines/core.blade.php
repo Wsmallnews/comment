@@ -20,7 +20,7 @@ sn_comments                          sn_comment_contents
 ├── content (textarea 内容，格式化时为 null)
 ├── counter (JSON: like_num，preference 维护；评论数量实时查询)
 ├── status (normal/unaudited/hidden/rejected)
-├── images (JSON 数组)
+├── images (JSON，media 值对象数组，MediaCollectionCast)
 ├── options (JSON)
 ├── team_id
 ├── timestamps, softDeletes
@@ -136,7 +136,7 @@ class Comment extends SupportModel
 
     protected $casts = [
         'counter' => CounterCast::class,
-        'images' => 'array',
+        'images' => MediaCollectionCast::class,
         'options' => 'array',
         'status' => CommentStatus::class,
         'content_type' => ContentType::class,
@@ -504,7 +504,7 @@ return [
 | `getDefaultCommentStatus()` | 默认评论状态 |
 | `getModel(string $name, bool $shouldException = true)` | 获取配置的模型类名，`false` 时不抛异常 |
 
-上传目录统一调用 `Wsmallnews\Support\Support\Utils::getFileDirectory('comment/comments')`，路径为 `sn/{site}/comment/comments/{Ymd}`，包内不再提供 `getFileDirectory()`。
+上传目录统一调用 `Wsmallnews\Support\Support\Utils::getFileDirectory('comment/comments')`，路径为 `sn/{site}/comment/comments/{Ymd}`，包内不再提供 `getFileDirectory()`。评论图片是内容素材，使用 `MediaPicker`（写入素材库，多值 `maxCount(9)`）；视图读取统一走 `media_urls($comment->images)`。
 
 ### Testing
 

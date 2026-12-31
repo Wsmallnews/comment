@@ -13,6 +13,8 @@ use Wsmallnews\Comment\Enums\CommentStatus;
 use Wsmallnews\Comment\Models\Comment;
 use Wsmallnews\Comment\Services\CommentService;
 use Wsmallnews\Comment\Support\Utils;
+use Wsmallnews\Media\Filament\Forms\FilePicker;
+use Wsmallnews\Media\Filament\Forms\MediaPicker;
 use Wsmallnews\Support\Enums\ContentType;
 use Wsmallnews\Support\Filament\Forms\FormComponents;
 use Wsmallnews\Support\Livewire\Concerns\HasAuth;
@@ -172,12 +174,14 @@ trait CommentAction
             default => [
                 $this->editorField(Forms\Components\Textarea::make('content'), $parentComment)
                     ->maxLength(Comment::CONTENT_MAX_LENGTH),
-                FormComponents::plainImageUpload('images')
+                (is_in_panel()
+                    ? MediaPicker::make('images')
+                    : FilePicker::make('images')->storageOnly()->storePath())
                     ->label(__('sn-comment::comment.comment_image'))
                     ->directory(SupportUtils::getFileDirectory('comment/comments'))
+                    ->acceptImages()
                     ->multiple()
-                    ->maxFiles(9)
-                    ->uploadingMessage(__('sn-comment::comment.comment_image_uploading')),
+                    ->maxCount(9),
             ],
         };
     }

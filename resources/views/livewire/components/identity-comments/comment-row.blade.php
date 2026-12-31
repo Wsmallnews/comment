@@ -1,6 +1,5 @@
 @php
     use Filament\Support\Icons\Heroicon;
-    use Illuminate\Support\Arr;
     use Wsmallnews\Comment\Enums\CommentStatus;
     use Wsmallnews\Support\Helpers\FilamentModelHelper;
 
@@ -13,16 +12,14 @@
     $subjectTitle = $commentable
         ? FilamentModelHelper::getTitle($commentable)
         : __('sn-comment::comment.flat_list.subject_removed');
-    $images = $comment->images
-        ? Arr::map($comment->images, fn ($path) => files_url($path))
-        : [];
+    $images = media_urls($comment->images);
 @endphp
 
 <article class="sn-link sn-padded group flex gap-3 @md:gap-4" wire:key="sn-identity-comment-{{ $wireKey }}">
     <div class="w-10 h-10 shrink-0 rounded-full overflow-hidden bg-gray-100 dark:bg-gray-800">
         @if ($comment->commenter_avatar_url)
             <x-filament::avatar
-                :src="files_url($comment->commenter_avatar_url)"
+                :src="media_url($comment->commenter_avatar_url)"
                 :alt="$comment->commenter_name ?: __('sn-comment::comment.anonymized')"
                 size="lg"
             />

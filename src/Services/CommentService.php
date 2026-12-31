@@ -45,7 +45,7 @@ class CommentService
     /**
      * Write a comment on a subject.
      *
-     * @param  array{status?: CommentStatus, images?: array<int, string>, options?: array<string, mixed>}  $attributes
+     * @param  array{status?: CommentStatus, images?: array<int, mixed>, options?: array<string, mixed>}  $attributes
      */
     public function create(
         Model $commentable,
@@ -63,7 +63,7 @@ class CommentService
      * Reply to a comment. The tree is two levels deep: the reply hangs under the
      * same root as the comment it answers.
      *
-     * @param  array{status?: CommentStatus, images?: array<int, string>, options?: array<string, mixed>}  $attributes
+     * @param  array{status?: CommentStatus, images?: array<int, mixed>, options?: array<string, mixed>}  $attributes
      */
     public function reply(
         Comment $parent,

@@ -14,6 +14,7 @@ use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Wsmallnews\Comment\Enums\CommentStatus;
 use Wsmallnews\Comment\Support\Utils;
+use Wsmallnews\Media\Casts\MediaCollectionCast;
 use Wsmallnews\Preference\Models\Concerns\HasPreferences;
 use Wsmallnews\Support\Casts\CounterCast;
 use Wsmallnews\Support\Contracts\HasSnSubject;
@@ -38,7 +39,7 @@ class Comment extends SupportModel implements HasSnSubject
 
     protected $casts = [
         'counter' => CounterCast::class,
-        'images' => 'array',
+        'images' => MediaCollectionCast::class,
         'options' => 'array',
         'status' => CommentStatus::class,
         'content_type' => ContentType::class,
@@ -73,7 +74,7 @@ class Comment extends SupportModel implements HasSnSubject
 
     public function getSnSubjectCoverUrl(): string | HtmlString | null
     {
-        return $this->commenter_avatar_url;
+        return media_url($this->commenter_avatar_url);
     }
 
     /** Raw stored content for this comment's own content type: formatted rows live in commentContent. */

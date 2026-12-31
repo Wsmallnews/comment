@@ -34,7 +34,7 @@
                     <div class="sn-container-primary sn-rounded flex-1 flex items-center gap-4 sn-padded">
                         <div class="sn-avatar sn-avatar-lg overflow-hidden">
                             @if ($commenterCover)
-                                <img class="w-full h-full object-cover" src="{{ files_url($commenterCover) }}" alt="{{ $commenterTitle }}" />
+                                <img class="w-full h-full object-cover" src="{{ media_url($commenterCover) }}" alt="{{ $commenterTitle }}" />
                             @else
                                 <div class="sn-image-placeholder">
                                     <x-filament::icon :icon="Heroicon::OutlinedUser" class="w-6 h-6" />
@@ -76,7 +76,7 @@
                     <div class="sn-container flex-1 flex items-center gap-4 sn-padded">
                         <div class="sn-avatar sn-avatar-lg overflow-hidden">
                             @if ($beReplyerCover)
-                                <img class="w-full h-full object-cover" src="{{ files_url($beReplyerCover) }}" alt="{{ $beReplyerTitle }}" />
+                                <img class="w-full h-full object-cover" src="{{ media_url($beReplyerCover) }}" alt="{{ $beReplyerTitle }}" />
                             @else
                                 <div class="sn-image-placeholder">
                                     <x-filament::icon :icon="Heroicon::OutlinedUser" class="w-6 h-6" />
@@ -171,7 +171,7 @@
                     <div class="sn-container flex items-center gap-3 sn-padded">
                         <div class="sn-image overflow-hidden">
                             @if ($commentableCover)
-                                <img class="w-full h-full object-cover" src="{{ files_url($commentableCover) }}" alt="{{ $commentableTitle }}" />
+                                <img class="w-full h-full object-cover" src="{{ media_url($commentableCover) }}" alt="{{ $commentableTitle }}" />
                             @else
                                 <div class="sn-image-placeholder">
                                     <x-filament::icon :icon="Heroicon::OutlinedDocument" class="w-5 h-5" />
@@ -218,7 +218,7 @@
                             <div class="flex items-center gap-3">
                                 <div class="sn-avatar sn-avatar-sm overflow-hidden">
                                     @if ($parentCommenterCover)
-                                        <img class="w-full h-full object-cover" src="{{ files_url($parentCommenterCover) }}" alt="{{ $parentCommenterTitle }}" />
+                                        <img class="w-full h-full object-cover" src="{{ media_url($parentCommenterCover) }}" alt="{{ $parentCommenterTitle }}" />
                                     @else
                                         <div class="sn-image-placeholder">
                                             <x-filament::icon :icon="Heroicon::OutlinedUser" class="w-4 h-4" />

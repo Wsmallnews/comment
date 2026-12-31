@@ -1,12 +1,6 @@
-@php
-    use Illuminate\Support\Arr;
-@endphp
-
 @if ($comment)
     @php
-        $images = $comment->images
-            ? Arr::map($comment->images, fn ($path) => files_url($path))
-            : [];
+        $images = media_urls($comment->images);
     @endphp
 
     <div class="w-full flex flex-col gap-3">
